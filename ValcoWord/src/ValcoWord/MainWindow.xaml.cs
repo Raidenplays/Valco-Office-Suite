@@ -1181,6 +1181,7 @@ namespace ValcoWord
         // =====================================================================================
         void Align(TextAlignment a)
         {
+            if (a != TextAlignment.Justify && AlignSelectedTable(a)) return;
             Editor.BeginChange();
             foreach (var p in Fmt.SelectedParagraphs(Editor)) p.TextAlignment = a;
             Editor.EndChange();

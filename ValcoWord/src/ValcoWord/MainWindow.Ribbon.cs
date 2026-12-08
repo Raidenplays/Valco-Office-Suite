@@ -444,7 +444,7 @@ namespace ValcoWord
                     RB.Small("IconSelect", "Select", null, "Select the current cell, row, column or entire table.", () => RB.Menu(
                         RB.MI("Select Cell", () => SelectTablePart("cell")), RB.MI("Select Column", () => SelectTablePart("col")), RB.MI("Select Row", () => SelectTablePart("row")), RB.MI("Select Table", () => SelectTablePart("table")))),
                     RB.Small("IconGridlines", "View Gridlines", () => TableBorders_Click(null, null), "Show or hide the gridlines within the table."),
-                    RB.Small("IconProperties", "Properties", () => ColWidth_Click(null, null), "Show the Table Properties dialog box."))))
+                    RB.Small("IconProperties", "Properties", TablePropertiesDialog, "Show the Table Properties dialog box (alignment, indent, column width)."))))
                 .Add(RB.Group("Rows & Columns", null,
                     RB.Large("IconDelete", "Delete", null, "Delete rows, columns, cells or the table.", () => RB.Menu(
                         RB.MI("Delete Columns", () => DelCol_Click(null, null)), RB.MI("Delete Rows", () => DelRow_Click(null, null)), RB.MI("Delete Table", () => DelTable_Click(null, null)))),

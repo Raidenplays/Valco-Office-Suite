@@ -784,7 +784,9 @@ namespace ValcoWord
 
             bool borders = t.RowGroups.SelectMany(g => g.Rows).SelectMany(r => r.Cells).Any(c => c.BorderThickness.Left > 0 || c.BorderThickness.Top > 0);
             var tblPr = new XElement(W + "tblPr", new XElement(W + "tblW", new XAttribute(W + "w", 0), new XAttribute(W + "type", "auto")));
-            if (!double.IsNaN(t.Margin.Left) && t.Margin.Left > 0) tblPr.Add(new XElement(W + "tblInd", new XAttribute(W + "w", Tw(t.Margin.Left)), new XAttribute(W + "type", "dxa")));
+            var talign = TableAlign.Get(t);
+            if (talign != "left") tblPr.Add(new XElement(W + "jc", new XAttribute(W + "val", talign)));
+            else if (!double.IsNaN(t.Margin.Left) && t.Margin.Left > 0) tblPr.Add(new XElement(W + "tblInd", new XAttribute(W + "w", Tw(t.Margin.Left)), new XAttribute(W + "type", "dxa")));
             if (borders)
             {
                 XElement B(string n) => new XElement(W + n, new XAttribute(W + "val", "single"), new XAttribute(W + "sz", 4), new XAttribute(W + "space", 0), new XAttribute(W + "color", "auto"));
@@ -1664,6 +1666,8 @@ namespace ValcoWord
                 foreach (var st in StyleChain(tstyle))
                     if (st.Element(W + "tblPr")?.Element(W + "tblBorders") is XElement sb) borders = HasBorders(sb);
             var jc = tblPr?.Element(W + "jc")?.Attribute(W + "val")?.Value;
+            if (jc == "center") TableAlign.Set(t, "center");
+            else if (jc == "right" || jc == "end") TableAlign.Set(t, "right");
 
             var group = new TableRowGroup();
             t.RowGroups.Add(group);

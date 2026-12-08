@@ -31,9 +31,102 @@ namespace ValcoWord
         }
     }
 
+    /// <summary>Table alignment on the page (Word's Table Properties → Alignment): "left", "center" or "right".</summary>
+    public static class TableAlign
+    {
+        public static readonly DependencyProperty AlignProperty = DependencyProperty.RegisterAttached("Align", typeof(string), typeof(TableAlign), new PropertyMetadata("left"));
+        public static string Get(Table t) => (string)t.GetValue(AlignProperty) ?? "left";
+        public static void Set(Table t, string v) => t.SetValue(AlignProperty, v);
+        static readonly DependencyProperty IndentProperty = DependencyProperty.RegisterAttached("Indent", typeof(double), typeof(TableAlign), new PropertyMetadata(0.0));
+        /// <summary>The table's own indent from the left margin (its Margin.Left holds the centring offset while aligned).</summary>
+        public static double Indent(Table t) => Get(t) == "left" ? (double.IsNaN(t.Margin.Left) ? 0 : t.Margin.Left) : (double)t.GetValue(IndentProperty);
+        public static void SetIndent(Table t, double v) => t.SetValue(IndentProperty, v);
+        public static double Width(Table t) => t.Columns.Where(c => c.Width.IsAbsolute).Sum(c => c.Width.Value);
+    }
+
     public partial class MainWindow
     {
         const double PageGapPx = 18;
+
+        /// <summary>Centred and right-aligned tables: their left margin is worked out from the column width.</summary>
+        void AlignTables()
+        {
+            double col = Editor.ActualWidth > 0 ? Editor.ActualWidth : _page.BodyWidthPx;
+            var changes = new List<(Table T, double Left)>();
+            foreach (var t in Editor.Document.Blocks.OfType<Table>())
+            {
+                var a = TableAlign.Get(t);
+                if (a == "left") continue;
+                double w = TableAlign.Width(t) + 2;
+                double left = Math.Max(0, a == "center" ? (col - w) / 2 : col - w);
+                if (double.IsNaN(t.Margin.Left) || Math.Abs(t.Margin.Left - left) > 0.5) changes.Add((t, Math.Round(left)));
+            }
+            if (changes.Count == 0) return;
+            WithoutUndo(() => { foreach (var (t, left) in changes) t.Margin = new Thickness(left, t.Margin.Top, t.Margin.Right, t.Margin.Bottom); });
+        }
+
+        /// <summary>Word 2007's Table Properties: alignment, indent and the current column's width.</summary>
+        void TablePropertiesDialog()
+        {
+            var cur = CurrentCell(); if (cur == null) { Flash("Click in a table first."); return; }
+            var (t, _, _, _, colIdx) = cur.Value;
+            var d = new DialogBase(this, "Table Properties", 380);
+            string align = TableAlign.Get(t);
+            RadioButton R(string label, string val) { var r = new RadioButton { Content = label, IsChecked = align == val, Margin = new Thickness(0, 0, 14, 0), GroupName = "talign" }; return r; }
+            var left = R("_Left", "left"); var center = R("_Center", "center"); var right = R("_Right", "right");
+            var row = new StackPanel { Orientation = Orientation.Horizontal }; row.Children.Add(left); row.Children.Add(center); row.Children.Add(right);
+            var indent = D.Box(D.In(TableAlign.Indent(t) / 96).TrimEnd('"'), 60);
+            void Sync() => indent.IsEnabled = left.IsChecked == true;
+            foreach (var r in new[] { left, center, right }) r.Click += (s, e) => Sync();
+            Sync();
+            while (t.Columns.Count <= colIdx) t.Columns.Add(new TableColumn { Width = new GridLength(96) });
+            var cw = t.Columns[colIdx].Width;
+            var width = D.Box(D.In((cw.IsAbsolute ? cw.Value : 96) / 96).TrimEnd('"'), 60);
+            var form = D.Form(("Alignment:", row), ("Indent from left (in):", indent), ($"Column {colIdx + 1} width (in):", width));
+            d.Content = UI.DialogLayout(form, UI.Strip(UI.Btn("OK", (s, e) => d.DialogResult = true, true), UI.Btn("Cancel", null, false, true)));
+            if (d.ShowDialog() != true) return;
+            Editor.BeginChange();
+            try
+            {
+                string a = center.IsChecked == true ? "center" : right.IsChecked == true ? "right" : "left";
+                if (a == "left")
+                {
+                    double ind = Math.Max(0, (D.ParseNum(indent.Text) ?? 0) * 96);
+                    TableAlign.Set(t, "left");
+                    t.Margin = new Thickness(ind, t.Margin.Top, t.Margin.Right, t.Margin.Bottom);
+                }
+                else
+                {
+                    if (TableAlign.Get(t) == "left") TableAlign.SetIndent(t, double.IsNaN(t.Margin.Left) ? 0 : t.Margin.Left);
+                    TableAlign.Set(t, a);
+                }
+                var v = D.ParseNum(width.Text);
+                if (v != null && v > 0.1 && v < 20) t.Columns[colIdx].Width = new GridLength(v.Value * 96);
+            }
+            finally { Editor.EndChange(); }
+            AlignTables();
+            MarkDirty(); ScheduleLayout();
+        }
+
+        /// <summary>Home → Center/Align Right with the whole table selected aligns the table, like Word.</summary>
+        bool AlignSelectedTable(TextAlignment a)
+        {
+            var sel = Editor.Selection;
+            var t = Fmt.AncestorAt<Table>(sel.Start);
+            if (t == null || Fmt.Ancestor<TableCell>(t) != null) return false;
+            if (sel.Start.CompareTo(t.ContentStart.GetInsertionPosition(LogicalDirection.Forward)) > 0 || sel.End.CompareTo(t.ContentEnd.GetInsertionPosition(LogicalDirection.Backward)) < 0) return false;
+            Editor.BeginChange();
+            try
+            {
+                double ind = TableAlign.Indent(t);
+                if (a == TextAlignment.Left) { TableAlign.Set(t, "left"); t.Margin = new Thickness(ind, t.Margin.Top, t.Margin.Right, t.Margin.Bottom); }
+                else { if (TableAlign.Get(t) == "left") TableAlign.SetIndent(t, ind); TableAlign.Set(t, a == TextAlignment.Center ? "center" : "right"); }
+            }
+            finally { Editor.EndChange(); }
+            AlignTables();
+            MarkDirty(); ScheduleLayout();
+            return true;
+        }
         bool _paginating;
 
         /// <summary>Height from one page's body to the next (body + bottom margin + gap + top margin).</summary>
@@ -132,7 +225,7 @@ namespace ValcoWord
                 if (Fmt.Ancestor<TableCell>(t) != null) continue;
                 var cols = t.Columns;
                 if (cols.Count == 0 || cols.Any(c => !c.Width.IsAbsolute)) continue;
-                double indent = double.IsNaN(t.Margin.Left) ? 0 : Math.Max(0, t.Margin.Left);
+                double indent = TableAlign.Get(t) == "left" ? (double.IsNaN(t.Margin.Left) ? 0 : Math.Max(0, t.Margin.Left)) : 0;
                 double avail = col - indent - 2, sum = cols.Sum(c => c.Width.Value);
                 if (sum <= avail + 0.5 || avail < 40) continue;
                 double k = avail / sum;
@@ -143,13 +236,14 @@ namespace ValcoWord
         /// <summary>Lays the document out on pages; returns false when it couldn't (UpdatePages then uses the continuous layout).</summary>
         bool PaginateWithGaps()
         {
-            if (!RealPages) { if (PageGaps.Map.Count > 0) WithoutUndo(RestorePageGaps); return false; }
+            if (!RealPages) { if (PageGaps.Map.Count > 0) WithoutUndo(RestorePageGaps); AlignTables(); return false; }
             double bodyH = _page.BodyHeightPx, P = PagePitch;
             var manualStarts = new HashSet<int>();
             bool ok = WithoutUndo(() =>
             {
                 RestorePageGaps();
                 FitTables();
+                AlignTablesNow();
                 Editor.UpdateLayout();
                 var units = PageUnits(Editor.Document.Blocks).ToList();
                 var ext = units.Select(Extent).ToList();
@@ -194,6 +288,18 @@ namespace ValcoWord
             double minH = (pages - 1) * P + bodyH;
             if (Math.Abs(Editor.MinHeight - minH) > 0.5) Editor.MinHeight = minH;
             return true;
+        }
+
+        void AlignTablesNow()
+        {
+            double col = Editor.ActualWidth > 0 ? Editor.ActualWidth : _page.BodyWidthPx;
+            foreach (var t in Editor.Document.Blocks.OfType<Table>())
+            {
+                var a = TableAlign.Get(t);
+                if (a == "left") continue;
+                double w = TableAlign.Width(t) + 2, left = Math.Round(Math.Max(0, a == "center" ? (col - w) / 2 : col - w));
+                if (double.IsNaN(t.Margin.Left) || Math.Abs(t.Margin.Left - left) > 0.5) t.Margin = new Thickness(left, t.Margin.Top, t.Margin.Right, t.Margin.Bottom);
+            }
         }
 
         /// <summary>The grey gaps between sheets, drawn under the text.</summary>
