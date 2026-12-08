@@ -163,12 +163,24 @@ namespace ValcoWord
             if (!off && Editor.CanUndo) return false; // can't switch undo off: leave the document alone rather than lose Ctrl+Z
             _paginating = true;
             try { a(); }
+            catch (Exception ex) { LogQuiet(ex); return false; }
             finally
             {
                 _paginating = false;
                 if (off) try { en.SetValue(um, was); } catch { }
             }
             return true;
+        }
+
+        static void LogQuiet(Exception ex)
+        {
+            try
+            {
+                var dir = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Valco", "Word");
+                System.IO.Directory.CreateDirectory(dir);
+                System.IO.File.AppendAllText(System.IO.Path.Combine(dir, "errors.log"), $"==== {DateTime.Now:yyyy-MM-dd HH:mm:ss} (handled)\n{ex}\n\n");
+            }
+            catch { }
         }
 
         /// <summary>Paragraphs (outside tables) and top-level tables, in document order: the blocks that move to the next page.</summary>
@@ -235,6 +247,12 @@ namespace ValcoWord
 
         /// <summary>Lays the document out on pages; returns false when it couldn't (UpdatePages then uses the continuous layout).</summary>
         bool PaginateWithGaps()
+        {
+            try { return PaginateCore(); }
+            catch (Exception ex) { LogQuiet(ex); try { WithoutUndo(RestorePageGaps); } catch { } return false; }
+        }
+
+        bool PaginateCore()
         {
             if (!RealPages) { if (PageGaps.Map.Count > 0) WithoutUndo(RestorePageGaps); AlignTables(); return false; }
             double bodyH = _page.BodyHeightPx, P = PagePitch;

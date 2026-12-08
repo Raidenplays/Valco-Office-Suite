@@ -57,12 +57,23 @@ namespace ValcoWord
             Editor.SelectionChanged += (o, e) =>
             {
                 var sel = Editor.Selection;
-                if (sel.IsEmpty || _fixingSel) return;
-                var start = SkipAnchors(sel.Start);
-                var end = sel.End;
-                if (start.CompareTo(sel.Start) == 0 || start.CompareTo(end) >= 0) return;
+                if (sel.IsEmpty || _fixingSel || Floats().Count == 0) return;
                 _fixingSel = true;
-                try { sel.Select(start, end); } finally { _fixingSel = false; }
+                try
+                {
+                    var start = SkipAnchors(sel.Start);
+                    var end = sel.End;
+                    if (start.CompareTo(sel.Start) != 0 && start.CompareTo(end) < 0)
+                        Dispatcher.BeginInvoke(new Action(() =>
+                        {
+                            // after the current edit has finished, and only if the selection is still the same
+                            try { if (Editor.Selection.End.CompareTo(end) == 0) { _fixingSel = true; Editor.Selection.Select(start, end); } }
+                            catch (Exception ex) { LogQuiet(ex); }
+                            finally { _fixingSel = false; }
+                        }), System.Windows.Threading.DispatcherPriority.Input);
+                }
+                catch (Exception ex) { LogQuiet(ex); }
+                finally { _fixingSel = false; }
             };
             Editor.LayoutUpdated += (o, e) => PositionFloats();
             Editor.PreviewMouseMove += (o, e) =>
@@ -133,6 +144,11 @@ namespace ValcoWord
 
         /// <summary>Puts every floating picture on its layer, next to its anchor; drops pictures whose anchor was deleted.</summary>
         void PositionFloats()
+        {
+            try { PositionFloatsCore(); } catch (Exception ex) { _fPositioning = false; LogQuiet(ex); }
+        }
+
+        void PositionFloatsCore()
         {
             if (_fPositioning) return;
             _fPositioning = true;
