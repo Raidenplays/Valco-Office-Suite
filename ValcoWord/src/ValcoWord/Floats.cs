@@ -126,7 +126,10 @@ namespace ValcoWord
                     if (img.Parent != layer)
                     {
                         (img.Parent as Panel)?.Children.Remove(img);
-                        layer.Children.Add(img);
+                        if (img.Parent != null) continue;
+                        // still held by the text box's layout (e.g. just undone); try again on the next pass
+                        if (VisualTreeHelper.GetParent(img) != null) { Dispatcher.BeginInvoke(new Action(PositionFloats), System.Windows.Threading.DispatcherPriority.Background); continue; }
+                        try { layer.Children.Add(img); } catch { continue; }
                     }
                     if (!fa.IsVisible) { if (img.Visibility != Visibility.Collapsed) img.Visibility = Visibility.Collapsed; continue; }
                     if (img.Visibility != Visibility.Visible) img.Visibility = Visibility.Visible;
@@ -228,6 +231,21 @@ namespace ValcoWord
             if (fa.Img?.Source is System.Windows.Media.Imaging.BitmapSource bs) Clipboard.SetImage(bs);
         }
 
+        Image CopyImage(Image old)
+        {
+            var img = new Image
+            {
+                Source = old.Source, Width = old.Width, Height = old.Height, Stretch = old.Stretch, Tag = old.Tag,
+                Effect = old.Effect, Opacity = old.Opacity, RenderTransform = old.RenderTransform, RenderTransformOrigin = old.RenderTransformOrigin,
+                SnapsToDevicePixels = old.SnapsToDevicePixels,
+            };
+            if (double.IsNaN(img.Width)) img.Width = old.ActualWidth;
+            if (double.IsNaN(img.Height)) img.Height = old.ActualHeight;
+            RenderOptions.SetBitmapScalingMode(img, RenderOptions.GetBitmapScalingMode(old));
+            if (PicStates.TryGetValue(old, out var st)) PicStates.AddOrUpdate(img, st);
+            return img;
+        }
+
         IEnumerable<MenuItem> WrapItems()
         {
             string cur = _selectedImage == null ? null
@@ -291,6 +309,8 @@ namespace ValcoWord
                     // anchor at the start of the paragraph, like Word
                     var para = pos.Paragraph;
                     var at = para != null ? para.ContentStart.GetInsertionPosition(LogicalDirection.Forward) : pos;
+                    // the text box keeps the old picture as a visual child until its next layout, so the layer gets a copy
+                    if (!(parent is Panel)) img = CopyImage(img);
                     fa = new FloatAnchor { Img = img, Behind = mode == "behind" };
                     FloatAnchor.Wrap(fa, at);
                     break;
