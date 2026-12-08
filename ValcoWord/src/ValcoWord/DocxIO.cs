@@ -464,7 +464,7 @@ namespace ValcoWord
             if (p.Background is SolidColorBrush pbg)
                 ppr.Add(new XElement(W + "shd", new XAttribute(W + "val", "clear"), new XAttribute(W + "color", "auto"), new XAttribute(W + "fill", Fmt.Hex(pbg.Color))));
             var spacing = new XElement(W + "spacing",
-                new XAttribute(W + "before", Tw(Safe(p.Margin.Top))), new XAttribute(W + "after", Tw(Safe(p.Margin.Bottom))),
+                new XAttribute(W + "before", Tw(Safe(PageGaps.Top(p)))), new XAttribute(W + "after", Tw(Safe(p.Margin.Bottom))),
                 new XAttribute(W + "line", (int)Math.Round(Fmt.GetLineSpacing(p) * 240)), new XAttribute(W + "lineRule", "auto"));
             ppr.Add(spacing);
             if (numId > 0 || IsInList(p)) { spacing.SetAttributeValue(W + "after", Math.Max(Tw(Safe(p.Margin.Bottom)), 200)); ppr.Add(new XElement(W + "contextualSpacing")); }

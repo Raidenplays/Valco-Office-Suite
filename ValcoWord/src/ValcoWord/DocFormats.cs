@@ -166,7 +166,7 @@ namespace ValcoWord
                             var tag = p.Tag as string;
                             string el = tag switch { "Title" => "h1", "Heading1" => "h1", "Heading2" => "h2", "Heading3" => "h3", "Quote" => "blockquote", _ => "p" };
                             sb.Append('<').Append(el).Append(" style=\"");
-                            sb.Append("margin:").Append(Num(p.Margin.Top)).Append("px ").Append(Num(p.Margin.Right)).Append("px ").Append(Num(p.Margin.Bottom)).Append("px ").Append(Num(p.Margin.Left)).Append("px;");
+                            sb.Append("margin:").Append(Num(PageGaps.Top(p))).Append("px ").Append(Num(p.Margin.Right)).Append("px ").Append(Num(p.Margin.Bottom)).Append("px ").Append(Num(p.Margin.Left)).Append("px;");
                             if (p.TextAlignment != TextAlignment.Left) sb.Append("text-align:").Append(p.TextAlignment == TextAlignment.Justify ? "justify" : p.TextAlignment.ToString().ToLowerInvariant()).Append(';');
                             if (Math.Abs(p.TextIndent) > 0.5) sb.Append("text-indent:").Append(Num(p.TextIndent)).Append("px;");
                             sb.Append("font-family:'").Append(p.FontFamily.Source).Append("';font-size:").Append(Num(p.FontSize * 0.75)).Append("pt;");

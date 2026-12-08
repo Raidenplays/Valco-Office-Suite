@@ -464,7 +464,7 @@ namespace ValcoWord
                 Bold = sel.GetPropertyValue(TextElement.FontWeightProperty) is FontWeight w && w.ToOpenTypeWeight() >= 600,
                 Italic = sel.GetPropertyValue(TextElement.FontStyleProperty) is FontStyle st && st != FontStyles.Normal,
                 Color = (sel.GetPropertyValue(TextElement.ForegroundProperty) as SolidColorBrush)?.Color ?? Colors.Black,
-                BeforePt = Safe(p.Margin.Top) * 0.75, AfterPt = Safe(p.Margin.Bottom) * 0.75, Line = Fmt.GetLineSpacing(p), IndentIn = Safe(p.Margin.Left) / 96, Align = p.TextAlignment
+                BeforePt = Safe(PageGaps.Top(p)) * 0.75, AfterPt = Safe(p.Margin.Bottom) * 0.75, Line = Fmt.GetLineSpacing(p), IndentIn = Safe(p.Margin.Left) / 96, Align = p.TextAlignment
             };
             if (sel.GetPropertyValue(TextElement.FontFamilyProperty) is FontFamily ff) def.Font = ff.Source;
             if (sel.GetPropertyValue(TextElement.FontSizeProperty) is double sz) def.SizePt = Math.Round(sz * 0.75 * 2) / 2;

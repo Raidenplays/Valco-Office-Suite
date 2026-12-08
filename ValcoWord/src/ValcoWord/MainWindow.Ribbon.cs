@@ -864,7 +864,7 @@ namespace ValcoWord
                 foreach (var tb in new[] { TxtIndentL, TxtIndentR, TxtSpaceBefore, TxtSpaceAfter }) tb.Tag = "sync";
                 if (!TxtIndentL.IsKeyboardFocusWithin) TxtIndentL.Text = D.In(Safe(p.Margin.Left) / 96);
                 if (!TxtIndentR.IsKeyboardFocusWithin) TxtIndentR.Text = D.In(Safe(p.Margin.Right) / 96);
-                if (!TxtSpaceBefore.IsKeyboardFocusWithin) TxtSpaceBefore.Text = D.Pt(Safe(p.Margin.Top) * 0.75);
+                if (!TxtSpaceBefore.IsKeyboardFocusWithin) TxtSpaceBefore.Text = D.Pt(Safe(PageGaps.Top(p)) * 0.75);
                 if (!TxtSpaceAfter.IsKeyboardFocusWithin) TxtSpaceAfter.Text = D.Pt(Safe(p.Margin.Bottom) * 0.75);
                 foreach (var tb in new[] { TxtIndentL, TxtIndentR, TxtSpaceBefore, TxtSpaceAfter }) tb.Tag = null;
             }

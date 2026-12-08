@@ -192,7 +192,11 @@ namespace ValcoWord
             if (_page.PageBorder)
             {
                 var brush = new SolidColorBrush(Hex(_page.PageBorderColor, Colors.Black));
-                Underlay.Children.Add(new System.Windows.Shapes.Rectangle { Width = w - 64, Height = h - 64, Stroke = brush, StrokeThickness = Math.Max(0.5, _page.PageBorderWidth) }.At(32, 32));
+                if (RealPages)
+                    for (int k = 0; k < _pageCount; k++)
+                        Underlay.Children.Add(new System.Windows.Shapes.Rectangle { Width = w - 64, Height = SheetHeight - 64, Stroke = brush, StrokeThickness = Math.Max(0.5, _page.PageBorderWidth) }.At(32, SheetTop(k) + 32));
+                else
+                    Underlay.Children.Add(new System.Windows.Shapes.Rectangle { Width = w - 64, Height = h - 64, Stroke = brush, StrokeThickness = Math.Max(0.5, _page.PageBorderWidth) }.At(32, 32));
             }
             if (!string.IsNullOrWhiteSpace(_page.Watermark))
             {
@@ -207,7 +211,8 @@ namespace ValcoWord
                     tb.RenderTransformOrigin = new Point(0.5, 0.5);
                     tb.RenderTransform = new RotateTransform(-45);
                     Canvas.SetLeft(tb, (w - tb.DesiredSize.Width) / 2);
-                    Canvas.SetTop(tb, (y0 == -mt ? 0 : mt + y0) + (Math.Min(_page.HeightPx, _page.BodyHeightPx + mt) - tb.DesiredSize.Height) / 2);
+                    double sheetTop = RealPages ? (y0 == -mt ? 0 : y0) : (y0 == -mt ? 0 : mt + y0);
+                    Canvas.SetTop(tb, sheetTop + ((RealPages ? SheetHeight : Math.Min(_page.HeightPx, _page.BodyHeightPx + mt)) - tb.DesiredSize.Height) / 2);
                     Underlay.Children.Add(tb);
                 }
             }
@@ -226,6 +231,7 @@ namespace ValcoWord
                 for (double y = mt; y < h - Editor.Margin.Bottom; y += 18) Underlay.Children.Add(new System.Windows.Shapes.Line { X1 = ml, X2 = ml + bw, Y1 = y, Y2 = y, Stroke = gb, StrokeThickness = 0.5 });
                 for (double x = ml; x <= ml + bw; x += 24) Underlay.Children.Add(new System.Windows.Shapes.Line { X1 = x, X2 = x, Y1 = mt, Y2 = h - Editor.Margin.Bottom, Stroke = gb, StrokeThickness = 0.5 });
             }
+            DrawPageGaps();
             if (_page.LineNumbers) DrawLineNumbers();
             DrawHeaderFooterPreview();
         }
@@ -280,6 +286,16 @@ namespace ValcoWord
                 Underlay.Children.Add(tb);
             }
             double hy = Math.Max(12, 48 - 10);
+            if (RealPages)
+            {
+                for (int k = 0; k < pages; k++)
+                {
+                    double st = SheetTop(k), fy2 = st + SheetHeight - 48 - 10;
+                    Slot(_page.HeaderLeft, 0, st + hy, k + 1); Slot(_page.HeaderText, 1, st + hy, k + 1); Slot(_page.HeaderRight, 2, st + hy, k + 1);
+                    Slot(_page.FooterLeft, 0, fy2, k + 1); Slot(_page.FooterCenter, 1, fy2, k + 1); Slot(_page.FooterRight, 2, fy2, k + 1);
+                }
+                return;
+            }
             Slot(_page.HeaderLeft, 0, hy, 1); Slot(_page.HeaderText, 1, hy, 1); Slot(_page.HeaderRight, 2, hy, 1);
             double fy = Math.Max(PageGrid.ActualHeight, _page.HeightPx) - 48 - 10;
             Slot(_page.FooterLeft, 0, fy, pages); Slot(_page.FooterCenter, 1, fy, pages); Slot(_page.FooterRight, 2, fy, pages);

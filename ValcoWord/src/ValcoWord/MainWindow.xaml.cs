@@ -378,6 +378,7 @@ namespace ValcoWord
 
         void UpdatePages()
         {
+            if (PaginateWithGaps()) { DrawOverlay(); UpdatePageIndicator(); return; }
             var doc = Editor.Document;
             double bodyH = _page.BodyHeightPx;
             var endRect = doc.ContentEnd.GetCharacterRect(LogicalDirection.Backward);
@@ -419,6 +420,7 @@ namespace ValcoWord
             var autoBrush = new SolidColorBrush(Color.FromRgb(0x9D, 0xB2, 0xCC));
             var manualBrush = new SolidColorBrush(Color.FromRgb(0x5B, 0x7F, 0xB0));
             int page = 1;
+            if (RealPages) return; // real pages show their own gaps
             foreach (var (y, manual) in _boundaries)
             {
                 page++;
@@ -600,6 +602,7 @@ namespace ValcoWord
         // =====================================================================================
         void Editor_TextChanged(object sender, TextChangedEventArgs e)
         {
+            if (_paginating) return;
             MarkDirty();
             ScheduleLayout();
             BtnUndo.IsEnabled = Editor.CanUndo;
@@ -1277,7 +1280,7 @@ namespace ValcoWord
                 menu.Items.Add(mi);
             }
             menu.Items.Add(new Separator());
-            bool hasBefore = cur != null && Safe(cur.Margin.Top) > 0.5, hasAfter = cur != null && Safe(cur.Margin.Bottom) > 0.5;
+            bool hasBefore = cur != null && Safe(PageGaps.Top(cur)) > 0.5, hasAfter = cur != null && Safe(cur.Margin.Bottom) > 0.5;
             var before = new MenuItem { Header = hasBefore ? "Remove Space _Before Paragraph" : "Add Space _Before Paragraph" };
             before.Click += (o, a) => { foreach (var p in Fmt.SelectedParagraphs(Editor)) p.Margin = new Thickness(Safe(p.Margin.Left), hasBefore ? 0 : 12 * Fmt.PxPerPt, Safe(p.Margin.Right), Safe(p.Margin.Bottom)); MarkDirty(); ScheduleLayout(); };
             var after = new MenuItem { Header = hasAfter ? "Remove Space _After Paragraph" : "Add Space _After Paragraph" };
@@ -1297,7 +1300,7 @@ namespace ValcoWord
             var cur = new ParaResult
             {
                 Align = p.TextAlignment, LeftPx = Safe(p.Margin.Left), RightPx = Safe(p.Margin.Right), FirstPx = Safe(p.TextIndent),
-                BeforePt = Safe(p.Margin.Top) * 0.75, AfterPt = Safe(p.Margin.Bottom) * 0.75, LineFactor = Fmt.GetLineSpacing(p), PageBreakBefore = p.BreakPageBefore
+                BeforePt = Safe(PageGaps.Top(p)) * 0.75, AfterPt = Safe(p.Margin.Bottom) * 0.75, LineFactor = Fmt.GetLineSpacing(p), PageBreakBefore = p.BreakPageBefore
             };
             var d = new ParagraphDialog(this, cur);
             if (d.ShowDialog() != true) return;
