@@ -35,11 +35,35 @@ namespace ValcoWord
         FloatAnchor _fDrag;
         Point _fStart;
         double _fOrigX, _fOrigY;
-        bool _fMoved, _fPositioning;
+        bool _fMoved, _fPositioning, _fixingSel;
+
+        static TextPointer SkipAnchors(TextPointer p)
+        {
+            for (int guard = 0; guard < 8; guard++)
+            {
+                var fwd = p.GetAdjacentElement(LogicalDirection.Forward);
+                if (fwd is InlineUIContainer c && c.Child is FloatAnchor) { p = c.ElementEnd; continue; }
+                if (p.GetPointerContext(LogicalDirection.Forward) == TextPointerContext.ElementStart && fwd is Run r && r.Text.Length == 0) { p = r.ElementEnd; continue; }
+                break;
+            }
+            return p;
+        }
 
         void InitFloats()
         {
             Editor.TextChanged += (o, e) => _floatCache = null;
+            // a selection that starts at the paragraph start would take the floating picture's anchor with it
+            // (and typing would delete the picture): start it after the anchor instead
+            Editor.SelectionChanged += (o, e) =>
+            {
+                var sel = Editor.Selection;
+                if (sel.IsEmpty || _fixingSel) return;
+                var start = SkipAnchors(sel.Start);
+                var end = sel.End;
+                if (start.CompareTo(sel.Start) == 0 || start.CompareTo(end) >= 0) return;
+                _fixingSel = true;
+                try { sel.Select(start, end); } finally { _fixingSel = false; }
+            };
             Editor.LayoutUpdated += (o, e) => PositionFloats();
             Editor.PreviewMouseMove += (o, e) =>
             {
@@ -164,7 +188,7 @@ namespace ValcoWord
             if (front != null) return front;
             var behind = all.Where(f => f.Behind).Reverse().FirstOrDefault(InIt);
             if (behind == null) return null;
-            if (_selectedImage == behind.Img || Editor.GetPositionFromPoint(ptInEditor, false) == null) return behind;
+            if (Editor.GetPositionFromPoint(ptInEditor, false) == null) return behind; // text on top of it gets the click
             return null;
         }
 
