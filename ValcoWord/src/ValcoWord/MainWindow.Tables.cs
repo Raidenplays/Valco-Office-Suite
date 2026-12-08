@@ -968,9 +968,13 @@ namespace ValcoWord
         void SetPictureSize(double? wIn, double? hIn)
         {
             var img = RequirePicture(); if (img == null) return;
-            double aspect = img.Height / Math.Max(1, img.Width);
+            // a picture that was never resized has no Width/Height yet (NaN): use its shown size
+            double w0 = double.IsNaN(img.Width) ? img.ActualWidth : img.Width, h0 = double.IsNaN(img.Height) ? img.ActualHeight : img.Height;
+            if ((w0 <= 0 || h0 <= 0) && img.Source is BitmapSource bs) { w0 = bs.Width; h0 = bs.Height; }
+            double aspect = w0 > 0 && h0 > 0 ? h0 / w0 : 1;
             if (wIn.HasValue && wIn > 0) { img.Width = wIn.Value * 96; img.Height = img.Width * aspect; }
             else if (hIn.HasValue && hIn > 0) { img.Height = hIn.Value * 96; img.Width = img.Height / aspect; }
+            else return;
             MarkDirty(); ScheduleLayout(); SelectImage(img);
         }
     }

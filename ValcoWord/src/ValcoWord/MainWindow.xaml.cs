@@ -702,6 +702,8 @@ namespace ValcoWord
 
         void Editor_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
         {
+            // the picture's resize handle lives on the editor's adorner layer: let the handle have the click
+            if (FromAdorner(e.OriginalSource)) return;
             if (_painterChar == null) ClearSimilar();
             var pt = e.GetPosition(Editor);
             if ((Keyboard.Modifiers & ModifierKeys.Control) != 0)
@@ -740,6 +742,13 @@ namespace ValcoWord
                 return HitTestResultBehavior.Continue;
             }, new PointHitTestParameters(pt));
             return found;
+        }
+
+        static bool FromAdorner(object src)
+        {
+            for (var d = src as DependencyObject; d != null; d = d is Visual || d is System.Windows.Media.Media3D.Visual3D ? VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d))
+                if (d is Adorner) return true;
+            return false;
         }
 
         bool IsDocImage(Image i) => i.Parent is InlineUIContainer || i.Parent is BlockUIContainer;
