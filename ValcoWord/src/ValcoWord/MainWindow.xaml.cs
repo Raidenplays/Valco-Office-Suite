@@ -63,6 +63,7 @@ namespace ValcoWord
             Editor.SizeChanged += (o, e) => ScheduleLayout();
             Editor.PreviewKeyDown += Editor_PreviewKeyDown;
             Editor.PreviewMouseLeftButtonDown += Editor_PreviewMouseLeftButtonDown;
+            InitFloats();
             Editor.ContextMenuOpening += Editor_ContextMenuOpening;
             Editor.PreviewDragOver += Editor_PreviewDragOver;
             Editor.PreviewDrop += Editor_PreviewDrop;
@@ -607,6 +608,7 @@ namespace ValcoWord
 
         void Editor_PreviewKeyDown(object sender, KeyEventArgs e)
         {
+            if (FloatKey(e)) { e.Handled = true; return; }
             var mods = Keyboard.Modifiers;
             if (e.Key == Key.Insert && mods == ModifierKeys.None)
             {
@@ -705,6 +707,7 @@ namespace ValcoWord
                 var link = pos == null ? null : Fmt.AncestorAt<Hyperlink>(pos);
                 if (link?.NavigateUri != null) { FollowLink(link.NavigateUri); e.Handled = true; return; }
             }
+            if (FloatMouseDown(e)) { e.Handled = true; return; }
             var img = ImageAt(pt);
             if (img != null)
             {
@@ -770,7 +773,7 @@ namespace ValcoWord
 
         void CheckImageSelection()
         {
-            if (_selectedImage == null) return;
+            if (_selectedImage == null || IsFloating(_selectedImage)) return;
             var c = _selectedImage.Parent as TextElement;
             var sel = Editor.Selection;
             if (c == null || sel.Start.CompareTo(c.ElementStart) > 0 || sel.End.CompareTo(c.ElementEnd) < 0 ||

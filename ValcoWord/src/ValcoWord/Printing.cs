@@ -84,7 +84,30 @@ namespace ValcoWord
                     dc.DrawRectangle(null, new Pen(new SolidColorBrush(Hex(_ps.PageBorderColor, Colors.Black)), Math.Max(0.5, _ps.PageBorderWidth)), new Rect(32, 32, size.Width - 64, size.Height - 64));
             }
             cv.Children.Add(bg);
+            // floating pictures (Behind Text / In Front of Text), placed from their anchors on this page
+            var behind = new DrawingVisual(); var front = new DrawingVisual();
+            var floats = new System.Collections.Generic.List<(FloatAnchor Fa, Point At)>();
+            void Find(DependencyObject d)
+            {
+                if (d is FloatAnchor fa && fa.Img?.Source != null)
+                {
+                    try { floats.Add((fa, fa.TransformToAncestor(page.Visual).Transform(new Point()))); } catch { }
+                }
+                int n = VisualTreeHelper.GetChildrenCount(d);
+                for (int i = 0; i < n; i++) Find(VisualTreeHelper.GetChild(d, i));
+            }
+            try { Find(page.Visual); } catch { }
+            using (var db = behind.RenderOpen())
+            using (var df = front.RenderOpen())
+                foreach (var (fa, at) in floats)
+                {
+                    var img = fa.Img;
+                    double w = double.IsNaN(img.Width) ? img.Source.Width : img.Width, h = double.IsNaN(img.Height) ? img.Source.Height : img.Height;
+                    (fa.Behind ? db : df).DrawImage(img.Source, new Rect(_ps.MarginLeft * 96 + fa.ColX, at.Y + fa.DY, w, h));
+                }
+            cv.Children.Add(behind);
             cv.Children.Add(page.Visual);
+            cv.Children.Add(front);
             var dv = new DrawingVisual();
             using (var dc = dv.RenderOpen())
             {

@@ -83,10 +83,12 @@
                         </Border.LayoutTransform>
                         <Grid x:Name="PageGrid">
                             <Canvas x:Name="Underlay" IsHitTestVisible="False" ClipToBounds="True"/>
+                            <Canvas x:Name="FloatBack" IsHitTestVisible="False" ClipToBounds="True"/>
                             <RichTextBox x:Name="Editor" BorderThickness="0" Background="Transparent" Padding="0" AcceptsTab="True"
                                          VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Disabled"
                                          SpellCheck.IsEnabled="True" IsDocumentEnabled="False" Language="en-US"
                                          FocusVisualStyle="{x:Null}" AutoWordSelection="True" IsInactiveSelectionHighlightEnabled="True"/>
+                            <Canvas x:Name="FloatFront" IsHitTestVisible="False" ClipToBounds="True"/>
                             <Canvas x:Name="Overlay" IsHitTestVisible="False" ClipToBounds="True"/>
                         </Grid>
                     </Border>

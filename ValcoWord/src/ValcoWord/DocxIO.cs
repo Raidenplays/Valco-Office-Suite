@@ -560,6 +560,7 @@ namespace ValcoWord
                         break;
                     case Span s: WriteInlines(s.Inlines, into); break;
                     case InlineUIContainer c when c.Child is Image img: into.Add(Drawing(img)); break;
+                    case InlineUIContainer c when c.Child is FloatAnchor fa: if (fa.Img != null) into.Add(Drawing(fa.Img, null, fa)); break;
                     case Floater f when (f.Tag as string) == "DropCap": break;
                     case Floater f:
                         {
@@ -581,6 +582,7 @@ namespace ValcoWord
                 case Span sp: WriteInlines(sp.Inlines, into); break;
                 case LineBreak lb: into.Add(new XElement(W + "r", new XElement(W + "br"))); break;
                 case InlineUIContainer c when c.Child is Image img: into.Add(Drawing(img)); break;
+                case InlineUIContainer c when c.Child is FloatAnchor fa: if (fa.Img != null) into.Add(Drawing(fa.Img, null, fa)); break;
             }
         }
 
@@ -700,7 +702,7 @@ namespace ValcoWord
         // ---------------- pictures ----------------
         XElement Drawing(Image img) => Drawing(img, null);
 
-        XElement Drawing(Image img, string wrapSide)
+        XElement Drawing(Image img, string wrapSide, FloatAnchor fl = null)
         {
             var src = img.Source as BitmapSource;
             if (src == null) return new XElement(W + "r");
@@ -726,7 +728,14 @@ namespace ValcoWord
             double h = !double.IsNaN(img.Height) ? img.Height : src.Height;
             long cx = Emu(w), cy = Emu(h);
             XElement holder;
-            if (wrapSide == null)
+            if (fl != null)
+                holder = new XElement(WP + "anchor", new XAttribute("distT", 0), new XAttribute("distB", 0), new XAttribute("distL", 114300), new XAttribute("distR", 114300),
+                    new XAttribute("simplePos", 0), new XAttribute("relativeHeight", 251659264 + _drawNo), new XAttribute("behindDoc", fl.Behind ? 1 : 0), new XAttribute("locked", 0),
+                    new XAttribute("layoutInCell", 1), new XAttribute("allowOverlap", 1),
+                    new XElement(WP + "simplePos", new XAttribute("x", 0), new XAttribute("y", 0)),
+                    new XElement(WP + "positionH", new XAttribute("relativeFrom", "column"), new XElement(WP + "posOffset", Emu(fl.ColX))),
+                    new XElement(WP + "positionV", new XAttribute("relativeFrom", "paragraph"), new XElement(WP + "posOffset", Emu(fl.DY))));
+            else if (wrapSide == null)
                 holder = new XElement(WP + "inline", new XAttribute("distT", 0), new XAttribute("distB", 0), new XAttribute("distL", 0), new XAttribute("distR", 0));
             else
                 holder = new XElement(WP + "anchor", new XAttribute("distT", 0), new XAttribute("distB", 0), new XAttribute("distL", 114300), new XAttribute("distR", 114300),
@@ -736,7 +745,8 @@ namespace ValcoWord
                     new XElement(WP + "positionH", new XAttribute("relativeFrom", "column"), new XElement(WP + "align", wrapSide)),
                     new XElement(WP + "positionV", new XAttribute("relativeFrom", "paragraph"), new XElement(WP + "posOffset", 0)));
             holder.Add(new XElement(WP + "extent", new XAttribute("cx", cx), new XAttribute("cy", cy)));
-            if (wrapSide != null) holder.Add(new XElement(WP + "effectExtent", new XAttribute("l", 0), new XAttribute("t", 0), new XAttribute("r", 0), new XAttribute("b", 0)), new XElement(WP + "wrapSquare", new XAttribute("wrapText", "bothSides")));
+            if (fl != null) holder.Add(new XElement(WP + "effectExtent", new XAttribute("l", 0), new XAttribute("t", 0), new XAttribute("r", 0), new XAttribute("b", 0)), new XElement(WP + "wrapNone"));
+            else if (wrapSide != null) holder.Add(new XElement(WP + "effectExtent", new XAttribute("l", 0), new XAttribute("t", 0), new XAttribute("r", 0), new XAttribute("b", 0)), new XElement(WP + "wrapSquare", new XAttribute("wrapText", "bothSides")));
             return new XElement(W + "r",
                 new XElement(W + "drawing",
                     holder.AddAndReturn(
@@ -1498,7 +1508,22 @@ namespace ValcoWord
                                             FlushText(into);
                                             var img = ReadImage(c);
                                             var anchor = c.Descendants(WP + "anchor").FirstOrDefault();
-                                            if (img != null && anchor != null && anchor.Element(WP + "wrapNone") == null)
+                                            if (img != null && anchor != null && anchor.Element(WP + "wrapNone") != null)
+                                            {
+                                                // Behind Text / In Front of Text: a floating picture placed from its paragraph
+                                                var ph = anchor.Element(WP + "positionH"); var pv = anchor.Element(WP + "positionV");
+                                                double Off(XElement e) => long.TryParse(e?.Element(WP + "posOffset")?.Value, out var v) ? v / 9525.0 : 0;
+                                                double x = Off(ph), y = Off(pv);
+                                                var rfH = ph?.Attribute("relativeFrom")?.Value;
+                                                if (rfH == "page" || rfH == "leftMargin") x -= 96; // Word's default 1" margin
+                                                var al = ph?.Element(WP + "align")?.Value;
+                                                if (al == "center") x = (624 - img.Width) / 2; else if (al == "right" || al == "outside") x = 624 - img.Width;
+                                                var rfV = pv?.Attribute("relativeFrom")?.Value;
+                                                if (rfV == "page" || rfV == "topMargin") y = 0; // can't be placed on the page from here: keep it at its paragraph
+                                                var bd = anchor.Attribute("behindDoc")?.Value;
+                                                into.Add(FloatAnchor.Wrap(new FloatAnchor { Img = img, ColX = x, DY = y, Behind = bd == "1" || bd == "true" }));
+                                            }
+                                            else if (img != null && anchor != null)
                                             {
                                                 var alignH = anchor.Element(WP + "positionH")?.Element(WP + "align")?.Value;
                                                 var side = alignH == "right" || alignH == "outside" ? HorizontalAlignment.Right : HorizontalAlignment.Left;

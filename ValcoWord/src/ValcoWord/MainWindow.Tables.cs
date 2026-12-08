@@ -887,6 +887,7 @@ namespace ValcoWord
                     {
                         if (i is InlineUIContainer c && c.Child is Image ii) yield return ii;
                         if (i is Floater f) foreach (var fb in f.Blocks.OfType<BlockUIContainer>()) if (fb.Child is Image fi) yield return fi;
+                        if (i is InlineUIContainer fc && fc.Child is FloatAnchor fa && fa.Img != null) yield return fa.Img;
                     }
             }
         }

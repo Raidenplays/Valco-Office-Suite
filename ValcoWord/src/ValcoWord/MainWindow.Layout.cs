@@ -302,42 +302,7 @@ namespace ValcoWord
         }
 
         // ---------------- picture position / rotate / align ----------------
-        ContextMenu PositionMenu() => RB.Menu(
-            RB.MI("In Line with Text", () => WrapPicture(null), "IconWrap"),
-            RB.MI("Square — Left (text wraps on the right)", () => WrapPicture(HorizontalAlignment.Left), "IconWrap"),
-            RB.MI("Square — Right (text wraps on the left)", () => WrapPicture(HorizontalAlignment.Right), "IconWrap"),
-            RB.MI("Top and Bottom (centred on its own line)", () => { WrapPicture(null); AlignPicture(TextAlignment.Center); }, "IconWrap"));
-
-        void WrapPicture(HorizontalAlignment? side)
-        {
-            var img = _selectedImage;
-            if (img == null) { Flash("Click a picture first."); return; }
-            RemoveImageAdorner();
-            Editor.BeginChange();
-            var parent = img.Parent;
-            if (parent is InlineUIContainer iuc) iuc.Child = null;
-            else if (parent is BlockUIContainer buc)
-            {
-                buc.Child = null;
-                var fl = Fmt.Ancestor<Floater>(buc);
-                if (fl != null) fl.SiblingInlines.Remove(fl);
-            }
-            TextPointer pos = parent is TextElement te ? te.ElementStart : Editor.CaretPosition;
-            if (parent is InlineUIContainer oldC) oldC.SiblingInlines.Remove(oldC);
-            pos = pos.GetInsertionPosition(LogicalDirection.Forward);
-            if (side == null)
-            {
-                var c = new InlineUIContainer(img, pos);
-                Editor.CaretPosition = c.ElementEnd;
-            }
-            else
-            {
-                double w = double.IsNaN(img.Width) ? img.ActualWidth : img.Width;
-                var f = new Floater(new BlockUIContainer(img), pos) { HorizontalAlignment = side.Value, Width = w + 8, Padding = new Thickness(side == HorizontalAlignment.Left ? 0 : 8, 0, side == HorizontalAlignment.Left ? 8 : 0, 4), Tag = "Wrap" };
-            }
-            Editor.EndChange();
-            MarkDirty(); ScheduleLayout();
-        }
+        ContextMenu PositionMenu() => RB.Menu(WrapItems().Cast<object>().ToArray());
 
         void AlignPicture(TextAlignment a)
         {
