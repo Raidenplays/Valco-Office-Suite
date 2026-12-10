@@ -190,6 +190,7 @@ namespace ValcoSpreadsheets.Model
             ws.PivotTables.Delete(name);
             var npt = ws.PivotTables.Add(name, cell, cache);
             CopyRelId(pt, npt);
+            CopySettings(pt, npt);
             Fill(npt, s);
             if (info != null)
             {
@@ -201,6 +202,22 @@ namespace ValcoSpreadsheets.Model
                         info.Hidden[kv.Key] = kv.Value.ToList();
             }
             return npt;
+        }
+
+        /// <summary>
+        /// Everything else about the old PivotTable (its style, style options, captions, layout and print settings) carries over to the rebuilt one,
+        /// so a PivotTable styled in Excel keeps its look when the layout changes.
+        /// </summary>
+        static readonly HashSet<string> NotCopied = new() { "Name", "TargetCell", "PivotCache", "ShowGrandTotalsRows", "ShowGrandTotalsColumns", "Subtotals" };
+        static void CopySettings(IXLPivotTable from, IXLPivotTable to)
+        {
+            foreach (var p in typeof(IXLPivotTable).GetProperties())
+            {
+                if (!p.CanRead || !p.CanWrite || NotCopied.Contains(p.Name)) continue;
+                var t = p.PropertyType;
+                if (!(t.IsValueType || t == typeof(string))) continue;
+                try { p.SetValue(to, p.GetValue(from)); } catch { }
+            }
         }
 
         /// <summary>The new PivotTable takes over the old one's part in the package (ClosedXML's RelId), so saving replaces it.</summary>
@@ -243,16 +260,77 @@ namespace ValcoSpreadsheets.Model
         }
 
         // ------------------------------------------------------------------ cells
-        static readonly XLColor HeadFill = XLColor.FromHtml("#DCE6F1");
-        static readonly XLColor Line = XLColor.FromHtml("#95B3D7");
+        /// <summary>The colours a PivotTable style gives the cells (an approximation of Excel 2007's built-in styles).</summary>
+        public class PivotLook
+        {
+            public XLColor HeadFill = XLColor.FromHtml("#DCE6F1"), HeadFont = XLColor.Black, Line = XLColor.FromHtml("#95B3D7"), Band = XLColor.FromHtml("#EEF3F9"), Body = null, BodyFont = null;
+            public bool RowHeaders = true, ColHeaders = true, RowStripes, ColStripes;
+        }
+
+        static readonly string[] Accents = { "7F7F7F", "4F81BD", "C0504D", "9BBB59", "8064A2", "4BACC6", "F79646" };
+        static string Mix(string a, string b, double t)
+        {
+            int P(string h, int i) => int.Parse(h.Substring(i, 2), System.Globalization.NumberStyles.HexNumber);
+            string C(int i) => ((int)Math.Round(P(a, i) + (P(b, i) - P(a, i)) * t)).ToString("X2");
+            return "#" + C(0) + C(2) + C(4);
+        }
+
+        /// <summary>The look of a style name such as PivotStyleLight16, PivotStyleMedium9, PivotStyleDark2.</summary>
+        public static PivotLook LookFor(string theme)
+        {
+            var look = new PivotLook();
+            var m = System.Text.RegularExpressions.Regex.Match(theme ?? "", @"PivotStyle(Light|Medium|Dark)(\d+)");
+            if (!m.Success) { if (theme == "None") { look.HeadFill = null; look.Line = XLColor.FromHtml("#A0A0A0"); look.Band = null; } return look; }
+            string kind = m.Groups[1].Value; int n = int.Parse(m.Groups[2].Value);
+            string acc = Accents[(n - 1) % 7];
+            if (acc == "7F7F7F" && kind != "Light") acc = "404040";
+            int group = (n - 1) / 7;
+            switch (kind)
+            {
+                case "Light":
+                    look.Line = XLColor.FromHtml("#" + acc);
+                    look.Band = XLColor.FromHtml(Mix(acc, "FFFFFF", 0.85));
+                    if (group == 0) { look.HeadFill = null; }
+                    else if (group == 1) { look.HeadFill = XLColor.FromHtml("#" + acc); look.HeadFont = XLColor.White; }
+                    else look.HeadFill = XLColor.FromHtml(Mix(acc, "FFFFFF", 0.8));
+                    break;
+                case "Medium":
+                    look.HeadFill = XLColor.FromHtml(group == 1 ? Mix(acc, "000000", 0.25) : "#" + acc);
+                    look.HeadFont = XLColor.White;
+                    look.Line = XLColor.FromHtml("#" + acc);
+                    look.Band = XLColor.FromHtml(Mix(acc, "FFFFFF", group >= 2 ? 0.6 : 0.8));
+                    if (group == 3) look.Body = XLColor.FromHtml(Mix(acc, "FFFFFF", 0.85));
+                    break;
+                default: // Dark
+                    look.HeadFill = XLColor.FromHtml(Mix(acc, "000000", 0.5));
+                    look.HeadFont = XLColor.White;
+                    look.Line = XLColor.FromHtml("#" + acc);
+                    look.Body = XLColor.FromHtml("#" + acc);
+                    look.BodyFont = XLColor.White;
+                    look.Band = XLColor.FromHtml(Mix(acc, "000000", 0.15));
+                    break;
+            }
+            return look;
+        }
+
+        public static PivotLook LookOf(IXLPivotTable pt)
+        {
+            if (pt == null) return new PivotLook();
+            PivotLook look;
+            try { look = LookFor(pt.Theme.ToString()); } catch { look = new PivotLook(); }
+            try { look.RowHeaders = pt.ShowRowHeaders; look.ColHeaders = pt.ShowColumnHeaders; look.RowStripes = pt.ShowRowStripes; look.ColStripes = pt.ShowColumnStripes; } catch { }
+            return look;
+        }
 
         /// <summary>The cells a layout will fill when its table body starts at (row, col).</summary>
         public static CellRect AreaFor(PivotLayout L, int row, int col) =>
             new CellRect(row - L.FilterRows, col, row - L.FilterRows + Math.Max(1, L.Rows) - 1, col + Math.Max(1, L.Cols) - 1);
 
         /// <summary>Clears the old cells and writes the PivotTable's cells, styled like PivotStyleLight16.</summary>
-        public static CellRect Render(IXLWorksheet ws, PivotLayout L, int row, int col, CellRect? old)
+        public static CellRect Render(IXLWorksheet ws, PivotLayout L, int row, int col, CellRect? old, PivotLook look = null)
         {
+            look ??= new PivotLook();
+            var HeadFill = look.HeadFill; var Line = look.Line;
             if (old is CellRect o && o.R1 > 0)
                 ws.Range(o.R1, o.C1, o.R2, o.C2).Clear(XLClearOptions.Contents | XLClearOptions.NormalFormats);
             var area = AreaFor(L, row, col);
@@ -262,9 +340,25 @@ namespace ValcoSpreadsheets.Model
             int headRows = L.HeaderRows;
             if (headRows > 0)
             {
+                // body first, so bands and headers go on top
+                int bodyTop = headTop + headRows;
+                if (bodyTop <= area.R2)
+                {
+                    var body = ws.Range(bodyTop, area.C1, area.R2, area.C2);
+                    if (look.Body != null) body.Style.Fill.BackgroundColor = look.Body;
+                    if (look.BodyFont != null) body.Style.Font.FontColor = look.BodyFont;
+                    if (look.RowStripes && look.Band != null)
+                        for (int rr = bodyTop; rr <= area.R2; rr += 2) ws.Range(rr, area.C1, rr, area.C2).Style.Fill.BackgroundColor = look.Band;
+                    if (look.ColStripes && look.Band != null)
+                        for (int cc = area.C1 + 1; cc <= area.C2; cc += 2) ws.Range(bodyTop, cc, area.R2, cc).Style.Fill.BackgroundColor = look.Band;
+                }
                 var band = ws.Range(headTop, area.C1, headTop + headRows - 1, area.C2);
-                band.Style.Fill.BackgroundColor = HeadFill;
-                band.Style.Font.Bold = true;
+                if (look.ColHeaders)
+                {
+                    if (HeadFill != null) band.Style.Fill.BackgroundColor = HeadFill;
+                    band.Style.Font.FontColor = look.HeadFont;
+                    band.Style.Font.Bold = true;
+                }
                 ws.Range(headTop + headRows - 1, area.C1, headTop + headRows - 1, area.C2).Style.Border.BottomBorder = XLBorderStyleValues.Thin;
                 ws.Range(headTop + headRows - 1, area.C1, headTop + headRows - 1, area.C2).Style.Border.BottomBorderColor = Line;
             }
@@ -276,7 +370,7 @@ namespace ValcoSpreadsheets.Model
                 if (c.NumberFormat != null) cell.Style.NumberFormat.Format = c.NumberFormat;
                 switch (c.Kind)
                 {
-                    case PivotCellKind.RowItemParent: cell.Style.Font.Bold = true; break;
+                    case PivotCellKind.RowItemParent: if (look.RowHeaders) cell.Style.Font.Bold = true; break;
                     case PivotCellKind.FilterName: cell.Style.Font.Bold = true; break;
                     case PivotCellKind.GrandLabel: if (c.Row >= L.FilterRows + headRows) grandRows.Add(top + c.Row); break;
                 }
@@ -291,7 +385,7 @@ namespace ValcoSpreadsheets.Model
             {
                 var band = ws.Range(gr, area.C1, gr, area.C2);
                 band.Style.Font.Bold = true;
-                band.Style.Fill.BackgroundColor = HeadFill;
+                if (HeadFill != null) { band.Style.Fill.BackgroundColor = HeadFill; band.Style.Font.FontColor = look.HeadFont; }
                 band.Style.Border.TopBorder = XLBorderStyleValues.Thin;
                 band.Style.Border.TopBorderColor = Line;
             }

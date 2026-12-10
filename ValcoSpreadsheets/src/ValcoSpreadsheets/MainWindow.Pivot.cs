@@ -66,9 +66,67 @@ namespace ValcoSpreadsheets
                         RB.MI("Off for Rows and Columns", () => Cmd(() => PivotSetTotals(grandRows: false, grandCols: false))),
                         RB.MI("On for Rows and Columns", () => Cmd(() => PivotSetTotals(grandRows: true, grandCols: true))),
                         RB.MI("On for Rows Only", () => Cmd(() => PivotSetTotals(grandRows: false, grandCols: true))),
-                        RB.MI("On for Columns Only", () => Cmd(() => PivotSetTotals(grandRows: true, grandCols: false)))))));
+                        RB.MI("On for Columns Only", () => Cmd(() => PivotSetTotals(grandRows: true, grandCols: false)))))))
+                .Add(RB.Group("PivotTable Style Options", null,
+                    RB.Stack(
+                        (_pvToggles["ShowRowHeaders"] = RB.Toggle(null, "Row Headers", on => Cmd(() => PivotStyle("Row Headers", pt => pt.ShowRowHeaders = on)), "Show special formatting for the first column of the PivotTable.")),
+                        (_pvToggles["ShowColumnHeaders"] = RB.Toggle(null, "Column Headers", on => Cmd(() => PivotStyle("Column Headers", pt => pt.ShowColumnHeaders = on)), "Show special formatting for the first row of the PivotTable."))),
+                    RB.Stack(
+                        (_pvToggles["ShowRowStripes"] = RB.Toggle(null, "Banded Rows", on => Cmd(() => PivotStyle("Banded Rows", pt => pt.ShowRowStripes = on)), "Display banded rows, in which even rows are formatted differently from odd rows.")),
+                        (_pvToggles["ShowColumnStripes"] = RB.Toggle(null, "Banded Columns", on => Cmd(() => PivotStyle("Banded Columns", pt => pt.ShowColumnStripes = on)), "Display banded columns, in which even columns are formatted differently from odd columns.")))))
+                .Add(RB.Group("PivotTable Styles", null,
+                    RB.Large("IconTableStyle", "PivotTable\nStyles", null, "Choose a visual style for the PivotTable.", PivotStylesMenu)));
             Ribbon.AddTab(options);
             Ribbon.AddTab(design);
+        }
+
+        /// <summary>Changes a style setting of the active PivotTable (undoable) and draws it again in the new style.</summary>
+        void PivotStyle(string undoName, Action<IXLPivotTable> set)
+        {
+            var info = ActivePivot;
+            var pt = info == null ? null : PivotSheet.Find(_book.Wb, info);
+            if (pt == null) return;
+            var spec = PivotSheet.ReadSpec(pt, info);
+            var plan = Plan(info, spec, out var error);
+            if (plan == null) { Warn(error); return; }
+            Change(undoName, () => { var p = PivotSheet.Find(_book.Wb, info); if (p != null) set(p); Execute(plan); }, structure: true);
+        }
+
+        ContextMenu PivotStylesMenu()
+        {
+            var m = new ContextMenu();
+            var current = "";
+            try { current = PivotSheet.Find(_book.Wb, ActivePivot)?.Theme.ToString() ?? ""; } catch { }
+            foreach (var kind in new[] { ("Light", 28), ("Medium", 28), ("Dark", 28) })
+            {
+                var group = new MenuItem { Header = kind.Item1 };
+                var wrap = new WrapPanel { Width = 7 * 34 };
+                for (int n = 1; n <= kind.Item2; n++)
+                {
+                    var name = "PivotStyle" + kind.Item1 + n;
+                    if (!Enum.TryParse<XLPivotTableTheme>(name, out var theme)) continue;
+                    var b = new Button { ToolTip = "Pivot Style " + kind.Item1 + " " + n, Margin = new Thickness(1), Padding = new Thickness(1), Style = (Style)FindResource("FmtButton"), Content = StyleSwatch(PivotSheet.LookFor(name)) };
+                    if (name == current) b.BorderBrush = Brushes.Orange;
+                    var th = theme;
+                    b.Click += (x, e) => { m.IsOpen = false; Cmd(() => PivotStyle("PivotTable Style", pt => pt.Theme = th)); };
+                    wrap.Children.Add(b);
+                }
+                group.Items.Add(new MenuItem { Header = wrap, StaysOpenOnClick = true });
+                m.Items.Add(group);
+            }
+            m.Items.Add(new Separator());
+            m.Items.Add(RB.MI("Clear", () => Cmd(() => PivotStyle("PivotTable Style", pt => pt.Theme = XLPivotTableTheme.None))));
+            return m;
+        }
+
+        static FrameworkElement StyleSwatch(PivotSheet.PivotLook look)
+        {
+            Brush B(XLColor c, Color fallback) { try { return c == null ? new SolidColorBrush(fallback) : new SolidColorBrush(Color.FromRgb(c.Color.R, c.Color.G, c.Color.B)); } catch { return new SolidColorBrush(fallback); } }
+            var sp = new StackPanel { Width = 30, Height = 22 };
+            sp.Children.Add(new Border { Height = 5, Background = B(look.HeadFill, Colors.White), BorderBrush = B(look.Line, Colors.Gray), BorderThickness = new Thickness(0, 0, 0, 1) });
+            for (int i = 0; i < 4; i++)
+                sp.Children.Add(new Border { Height = 4, Background = i % 2 == 0 ? B(look.Band ?? look.Body, Colors.White) : B(look.Body, Colors.White) });
+            return new Border { Child = sp, BorderBrush = Brushes.Gray, BorderThickness = new Thickness(0.5) };
         }
 
         /// <summary>Shows PivotTable Tools and the Field List while the active cell is in a PivotTable.</summary>
@@ -79,6 +137,17 @@ namespace ValcoSpreadsheets
             try { p = ActivePivot; } catch { }
             Ribbon.SetContextVisible(PivotTools, p != null);
             if (_btnFieldList != null) _btnFieldList.IsChecked = _fieldListOn;
+            if (p != null && _pvToggles.Count > 0)
+                try
+                {
+                    var spt = PivotSheet.Find(_book.Wb, p);
+                    if (spt != null)
+                    {
+                        _pvToggles["ShowRowHeaders"].IsChecked = spt.ShowRowHeaders; _pvToggles["ShowColumnHeaders"].IsChecked = spt.ShowColumnHeaders;
+                        _pvToggles["ShowRowStripes"].IsChecked = spt.ShowRowStripes; _pvToggles["ShowColumnStripes"].IsChecked = spt.ShowColumnStripes;
+                    }
+                }
+                catch { }
             if (p == null || !_fieldListOn)
             {
                 if (_fieldList != null) _fieldList.Visibility = Visibility.Collapsed;
@@ -92,6 +161,7 @@ namespace ValcoSpreadsheets
         }
 
         bool _fieldListStale;
+        readonly Dictionary<string, ToggleButton> _pvToggles = new();
         string _pivotNote; // what happened to ClosedXML's definition on the last update (self-test log)
 
         void BindFieldList(PivotInfo p)
@@ -281,7 +351,7 @@ namespace ValcoSpreadsheets
                 ws.Range(info.Area.R1, info.Area.C1, info.Area.R2, info.Area.C2).Clear(XLClearOptions.Contents | XLClearOptions.NormalFormats);
                 info.Area = plan.Area;
             }
-            else info.Area = PivotSheet.Render(ws, plan.Layout, plan.Row, plan.Col, info.Area);
+            else info.Area = PivotSheet.Render(ws, plan.Layout, plan.Row, plan.Col, info.Area, PivotSheet.LookOf(pt));
         }
 
         /// <summary>Changes a PivotTable's layout, asking first when it would grow over other data.</summary>

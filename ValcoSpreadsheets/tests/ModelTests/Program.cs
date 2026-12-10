@@ -463,7 +463,11 @@ static class Program
         var target = wb.AddWorksheet("Pivot");
         var info = new PivotInfo { Sheet = "Pivot", Name = "PivotTable1", SourceSheet = "Data", SourceRect = new CellRect(1, 1, 7, 4) };
         var pt = PivotSheet.Create(target, 3, 1, data.Range(1, 1, 7, 4), "PivotTable1");
+        pt.Theme = XLPivotTableTheme.PivotStyleMedium9; pt.ShowRowStripes = true;
         pt = PivotSheet.WriteSpec(pt, spec, info);
+        Eq(XLPivotTableTheme.PivotStyleMedium9, pt.Theme, "style kept when the layout is rebuilt");
+        Check(pt.ShowRowStripes, "banded rows kept when the layout is rebuilt");
+        Check(PivotSheet.LookOf(pt).HeadFont.Equals(XLColor.White), "Medium 9 has white header text");
         Eq("north", string.Join(",", info.Hidden["Region"]).ToLowerInvariant(), "hidden kept in the info");
         var path = Path.Combine(Path.GetTempPath(), "valco-hidden-" + Guid.NewGuid().ToString("N") + ".xlsx");
         try
@@ -475,6 +479,7 @@ static class Program
             using var wb2 = new XLWorkbook(path);
             var back = PivotSheet.ReadSpec(PivotSheet.All(wb2.Worksheet("Pivot")).Single(), pi);
             Eq(1, back.HiddenOf("Region").Count, "spec after reload");
+            Eq(XLPivotTableTheme.PivotStyleMedium9, PivotSheet.All(wb2.Worksheet("Pivot")).Single().Theme, "style after reload");
         }
         finally { try { File.Delete(path); } catch { } }
     }
