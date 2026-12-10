@@ -1473,10 +1473,10 @@ namespace ValcoSpreadsheets.Grid
             BuildLanes();
 
             // Page Break Preview: drag a page break
-            if (Mode == EditMode.Ready && BreakAt(p) is { } br)
+            if (Mode == EditMode.Ready && BreakAt(p) is { } pageBreak)
             {
-                _breakDrag = br;
-                _breakDragAt = br.Row ? p.Y : p.X;
+                _breakDrag = pageBreak;
+                _breakDragAt = pageBreak.Row ? p.Y : p.X;
                 CaptureMouse();
                 e.Handled = true;
                 return;
