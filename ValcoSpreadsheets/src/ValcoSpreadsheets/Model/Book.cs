@@ -34,6 +34,8 @@ namespace ValcoSpreadsheets.Model
         public List<ScenarioDef> Scenarios { get; } = new List<ScenarioDef>();
         /// <summary>Watch Window cells, saved with the workbook like Excel.</summary>
         public List<(string Sheet, string Cell)> Watches { get; } = new List<(string Sheet, string Cell)>();
+        /// <summary>Shapes and text boxes (ClosedXML keeps none; read and written by ShapeIO).</summary>
+        public List<ShapeModel> Shapes { get; } = new List<ShapeModel>();
         public event Action Changed;
 
         static int _untitled;
@@ -116,6 +118,8 @@ namespace ValcoSpreadsheets.Model
                     try { extras = ExtrasIO.Read(path); } catch { }
                     var charts = ChartIO.Read(path, out bool allKept);
                     ChartStore.Set(this, charts);
+                    Shapes.Clear();
+                    try { Shapes.AddRange(ShapeIO.Read(path)); } catch { }
                     if (allKept) UnkeptParts.Remove("charts");
                     using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
                     {
@@ -176,6 +180,16 @@ namespace ValcoSpreadsheets.Model
                 w += c.ToOffX; h += c.ToOffY;
                 if (w > 20) c.Width = w;
                 if (h > 20) c.Height = h;
+            }            foreach (var c in Shapes)
+            {
+                if (c.ToCol <= 0) continue;
+                var ws = Wb.Worksheets.FirstOrDefault(w => w.Name == c.Sheet);
+                if (ws == null) continue;
+                double w = -c.OffsetX, h = -c.OffsetY;
+                for (int col = c.Col; col < c.ToCol && col < c.Col + 200; col++) w += Grid.Units.ColWidthToPx(ws.Column(col).IsHidden ? 0 : ws.Column(col).Width);
+                for (int row = c.Row; row < c.ToRow && row < c.Row + 500; row++) h += Grid.Units.PtToPx(ws.Row(row).IsHidden ? 0 : ws.Row(row).Height);
+                c.Width = Math.Max(0, w + c.ToOffX); c.Height = Math.Max(0, h + c.ToOffY);
+                c.ToCol = 0;
             }
         }
 
@@ -226,6 +240,7 @@ namespace ValcoSpreadsheets.Model
                         File.Move(t2, tmp);
                         var charts = ChartStore.For(this).Where(c => Wb.Worksheets.Any(w => w.Name == c.Sheet)).ToList();
                         ChartIO.Write(tmp, charts, Wb);
+                        ShapeIO.Write(tmp, Shapes.Where(x => Wb.Worksheets.Any(w => w.Name == x.Sheet)), Wb);
                         var sheets = new HashSet<string>(Wb.Worksheets.Select(w => w.Name), StringComparer.OrdinalIgnoreCase);
                         ExtrasIO.Write(tmp, Wb, Extras.Pivots, Extras.DataTables.Where(d => sheets.Contains(d.Sheet)), Scenarios.Where(sc => sheets.Contains(sc.Sheet)), Watches.Where(w => sheets.Contains(w.Sheet)));
                         if ((fmt == BookFormat.Xlsm || fmt == BookFormat.Xltm) && VbaProject != null) Macros.Inject(tmp, VbaProject, fmt == BookFormat.Xltm);

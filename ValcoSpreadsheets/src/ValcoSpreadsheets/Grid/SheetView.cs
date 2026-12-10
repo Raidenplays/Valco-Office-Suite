@@ -1140,11 +1140,15 @@ namespace ValcoSpreadsheets.Grid
         {
             public ChartModel Chart;
             public IXLPicture Picture;
+            public ShapeModel Shape;
             public int Row, Col;
             public double OffX, OffY, W, H;
         }
 
         public Func<IEnumerable<ChartModel>> ChartsSource;
+        public Func<IEnumerable<ShapeModel>> ShapesSource;
+        /// <summary>A shape was double-clicked: type its text.</summary>
+        public event Action<SheetObject> ObjectEditRequested;
         public SheetObject Selected;
         public event Action<SheetObject> ObjectSelected;
         public event Action<SheetObject, int, int, double, double, double, double> ObjectMoved; // obj, row, col, offX, offY, w, h
@@ -1167,12 +1171,15 @@ namespace ValcoSpreadsheets.Grid
             if (ChartsSource != null)
                 foreach (var c in ChartsSource().Where(c => c.Sheet == Sheet.Name))
                     list.Add(new SheetObject { Chart = c, Row = c.Row, Col = c.Col, OffX = c.OffsetX, OffY = c.OffsetY, W = c.Width, H = c.Height });
+            if (ShapesSource != null)
+                foreach (var sh in ShapesSource().Where(x => x.Sheet == Sheet.Name))
+                    list.Add(new SheetObject { Shape = sh, Row = sh.Row, Col = sh.Col, OffX = sh.OffsetX, OffY = sh.OffsetY, W = sh.Width, H = sh.Height });
             return list;
         }
 
         public Rect ObjectRect(SheetObject o) => new Rect(ColX(o.Col) + o.OffX * Zoom, RowY(o.Row) + o.OffY * Zoom, o.W * Zoom, o.H * Zoom);
 
-        bool SameObject(SheetObject a, SheetObject b) => a != null && b != null && (a.Chart != null ? a.Chart == b.Chart : a.Picture == b.Picture);
+        bool SameObject(SheetObject a, SheetObject b) => a != null && b != null && (a.Chart != null ? a.Chart == b.Chart : a.Shape != null ? a.Shape == b.Shape : a.Picture == b.Picture);
 
         void DrawObjects(DrawingContext dc)
         {
@@ -1196,6 +1203,13 @@ namespace ValcoSpreadsheets.Grid
                         _pics[o.Picture] = bmp;
                     }
                     if (bmp != null) dc.DrawImage(bmp, r);
+                }
+                else if (o.Shape != null)
+                {
+                    if (_editingShape == o.Shape) continue;
+                    dc.PushTransform(new TranslateTransform(r.X, r.Y));
+                    ShapeRenderer.Draw(dc, o.Shape, o.W * Zoom, o.H * Zoom, Zoom);
+                    dc.Pop();
                 }
                 else
                 {
@@ -1225,6 +1239,10 @@ namespace ValcoSpreadsheets.Grid
         Point _objStart;
         SheetObject _objOrig;
 
+        /// <summary>The shape whose text is being typed (drawn by the editor instead).</summary>
+        ShapeModel _editingShape;
+        public void SetEditingShape(ShapeModel s) { _editingShape = s; InvalidateVisual(); }
+
         public void ClearObjectSelection() { if (Selected != null) { Selected = null; ObjectSelected?.Invoke(null); InvalidateVisual(); } }
 
         bool ObjectMouseDown(Point p, MouseButtonEventArgs e)
@@ -1244,7 +1262,7 @@ namespace ValcoSpreadsheets.Grid
             if (hit == null) { ClearObjectSelection(); return false; }
             Selected = hit;
             ObjectSelected?.Invoke(hit);
-            if (e.ClickCount == 2) { ObjectMenuRequested?.Invoke(hit, p); return true; }
+            if (e.ClickCount == 2) { if (hit.Shape != null) ObjectEditRequested?.Invoke(hit); else ObjectMenuRequested?.Invoke(hit, p); return true; }
             StartObjectDrag(hit, -1, p);
             InvalidateVisual();
             return true;
@@ -1253,7 +1271,7 @@ namespace ValcoSpreadsheets.Grid
         void StartObjectDrag(SheetObject o, int handle, Point p)
         {
             _objOrig = o; _objHandle = handle; _objStart = p;
-            _objDrag = new SheetObject { Chart = o.Chart, Picture = o.Picture, Row = o.Row, Col = o.Col, OffX = o.OffX, OffY = o.OffY, W = o.W, H = o.H };
+            _objDrag = new SheetObject { Chart = o.Chart, Picture = o.Picture, Shape = o.Shape, Row = o.Row, Col = o.Col, OffX = o.OffX, OffY = o.OffY, W = o.W, H = o.H };
             _drag = Drag.Object;
             Focus();
             CaptureMouse();
@@ -1275,7 +1293,8 @@ namespace ValcoSpreadsheets.Grid
                     if (_objHandle is 2 or 3 or 4) rr += dx;
                     if (_objHandle is 0 or 1 or 2) t += dy;
                     if (_objHandle is 4 or 5 or 6) b += dy;
-                    r = new Rect(new Point(Math.Min(l, rr - 20), Math.Min(t, b - 20)), new Point(Math.Max(rr, l + 20), Math.Max(b, t + 20)));
+                    double min = o.Shape?.IsLine == true ? 0 : 20;
+                    r = new Rect(new Point(Math.Min(l, rr - min), Math.Min(t, b - min)), new Point(Math.Max(rr, l + min), Math.Max(b, t + min)));
                     break;
             }
             // back to an anchor cell + offset

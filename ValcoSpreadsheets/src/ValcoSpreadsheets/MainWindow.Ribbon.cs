@@ -214,7 +214,8 @@ namespace ValcoSpreadsheets
                         RB.MI("PivotTable", () => Cmd(InsertPivotTable), "IconPivotTable")), "Summarize data using a PivotTable.", true),
                     RB.Large("IconTable", "Table", () => FormatAsTable("TableStyleMedium2"), "Create a table to manage and analyze related data. (Ctrl+T)")))
                 .Add(RB.Group("Illustrations", null,
-                    RB.Large("IconPicture", "Picture", InsertPicture, "Insert a picture from a file.")))
+                    RB.Large("IconPicture", "Picture", InsertPicture, "Insert a picture from a file."),
+                    RB.Large("IconShapes", "Shapes", null, "Insert ready-made shapes, such as rectangles and circles, arrows, lines, flowchart symbols, and callouts.", ShapesMenu)))
                 .Add(RB.Group("Charts", null,
                     RB.Large("IconColumnChart", "Column", () => InsertChart(ChartKind.Column), "Insert a column chart."),
                     RB.Large("IconLineChart", "Line", () => InsertChart(ChartKind.Line), "Insert a line chart."),
@@ -226,7 +227,8 @@ namespace ValcoSpreadsheets
                 .Add(RB.Group("Links", null,
                     RB.Large("IconLink", "Hyperlink", InsertHyperlink, "Create a link to a Web page, a picture, an e-mail address, or a program. (Ctrl+K)")))
                 .Add(RB.Group("Text", null,
-                    RB.Large("IconHeader", "Header\n& Footer", () => PageSetupDialogShow(), "Edit the page header or footer."),
+                    RB.Large("IconTextBox", "Text\nBox", () => InsertShape("rect", true), "Insert a text box to put anywhere on the sheet."),
+                    RB.Large("IconHeader", "Header\n& Footer", () => SetViewMode(SheetViewMode.PageLayout), "Edit the page header or footer. The sheet switches to Page Layout view, where you can type the header and footer on the page."),
                     RB.Large("IconSymbol", "Symbol", InsertSymbol, "Insert characters that are not on your keyboard.")));
 
             // ---------------- Page Layout ----------------
@@ -383,6 +385,7 @@ namespace ValcoSpreadsheets
 
             foreach (var t in new[] { home, insert, layout, formulas, data, review, view }) Ribbon.AddTab(t);
             BuildPivotTabs();
+            BuildShapeTabs();
             if (Settings.Current.RibbonMinimized) Ribbon.ToggleMinimize();
 
             _title = new ValcoTitleBar(this, ShowValcoMenu, "Click here to open, save or print, and to see everything else you can do with your workbook.")

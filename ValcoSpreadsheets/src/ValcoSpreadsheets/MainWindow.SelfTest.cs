@@ -6,6 +6,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Threading;
 using ClosedXML.Excel;
+using ValcoSpreadsheets.Grid;
 using ValcoSpreadsheets.Model;
 
 namespace ValcoSpreadsheets
@@ -188,6 +189,18 @@ namespace ValcoSpreadsheets
             SetViewMode(SheetViewMode.Normal); Pump();
             T(Sheet.IsVisible && !G.PageBreakPreview, "back to Normal view");
 
+            // ---- shapes and text boxes
+            var arrow = InsertShape("rightArrow"); Pump();
+            var box = InsertShape("rect", true); Pump();
+            ChangeShapes("Typing in Shape", l => box.Text = "Hello\nWorld");
+            T(_book.Shapes.Count == 2 && SelectedShape == box, "shapes inserted, text box selected");
+            DeleteSelectedObject(); Pump();
+            T(_book.Shapes.Count == 1, "shape deleted");
+            UndoCmd(); Pump();
+            T(_book.Shapes.Count == 2, "delete undone");
+            foreach (var (_, items) in ShapeRenderer.Gallery) foreach (var (preset, _) in items) { var dv = new System.Windows.Media.DrawingVisual(); using (var dc = dv.RenderOpen()) ShapeRenderer.Draw(dc, ShapeModel.New(preset, false), 80, 50); }
+            T(true, "every gallery shape draws");
+
             // ---- save, reopen
             var path = Path.Combine(Path.GetTempPath(), "valco-selftest-" + Guid.NewGuid().ToString("N") + ".xlsx");
             try
@@ -201,6 +214,9 @@ namespace ValcoSpreadsheets
                 T(b2.Scenarios.Count == 1 && b2.Scenarios[0].Name == "Big", "scenario read back");
                 T(V(b2.Wb.Worksheet(dataName), 3, 10) == "300", "data table values read back");
                 T(b2.Watches.Count == 1, "watch read back");
+                T(b2.Shapes.Count == 2, "shapes read back (" + b2.Shapes.Count + ")");
+                T(b2.Shapes.Any(x => x.TextBox && x.Text == "Hello\nWorld"), "text box text read back");
+                T(b2.Shapes.Any(x => x.Preset == "rightArrow" && x.Fill == "4F81BD"), "arrow fill read back");
             }
             finally { try { File.Delete(path); } catch { } }
         }

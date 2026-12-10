@@ -102,6 +102,14 @@ namespace ValcoSpreadsheets.Model
         public override void Redo(Book b) => ChartStore.Set(b, After.Select(c => c.Clone()).ToList());
     }
 
+    public class ShapeUndo : UndoEntry
+    {
+        public List<ShapeModel> Before, After;
+        public override void Undo(Book b) => Set(b, Before);
+        public override void Redo(Book b) => Set(b, After);
+        static void Set(Book b, List<ShapeModel> l) { b.Shapes.Clear(); b.Shapes.AddRange(l.Select(x => x.Clone())); }
+    }
+
     class SizeUndo : UndoEntry
     {
         public bool Columns;
