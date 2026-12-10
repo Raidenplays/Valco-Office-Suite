@@ -133,14 +133,42 @@ namespace ValcoSetup
         static SuiteManifest MergeWithInstalled(SuiteManifest m)
         {
             var inst = Engine.InstalledManifest();
-            if (inst == null) return m;
+            if (inst == null) return AddNewPrograms(m);
             foreach (var a in m.Apps) { inst.Apps.RemoveAll(x => x.Id == a.Id); inst.Apps.Add(a); }
-            return inst;
+            return AddNewPrograms(inst);
+        }
+
+        /// <summary>
+        /// Adds programs that came out after this computer's installation (from the latest release, e.g. Valco Spreadsheets),
+        /// so Add or Remove Features can install them; their files are downloaded when they're chosen. Lists the programs in the release's order.
+        /// </summary>
+        internal static SuiteManifest AddNewPrograms(SuiteManifest m)
+        {
+            try
+            {
+                var t = Task.Run(async () =>
+                {
+                    using var cts = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(8));
+                    var (_, tag) = await UpdateFeed.LatestAsync(cts.Token);
+                    if (tag == null) return (null, null);
+                    return (await UpdateFeed.ManifestAsync(tag, cts.Token), tag);
+                });
+                if (!t.Wait(TimeSpan.FromSeconds(9))) return m;
+                var (latest, tag) = t.Result;
+                if (latest == null) return m;
+                foreach (var a in latest.Apps)
+                    if (!m.Apps.Any(x => string.Equals(x.Id, a.Id, StringComparison.OrdinalIgnoreCase))) { a.Release = tag; m.Apps.Add(a); }
+                var order = latest.Apps.Select(a => a.Id).ToList();
+                m.Apps = m.Apps.OrderBy(a => { int i = order.FindIndex(id => string.Equals(id, a.Id, StringComparison.OrdinalIgnoreCase)); return i < 0 ? int.MaxValue : i; }).ToList();
+            }
+            catch { }
+            return m;
         }
 
         public static void StartMaintenance(bool removeOnly)
         {
             var m = Engine.InstalledManifest();
+            if (m != null && Engine.IsInstalled && !removeOnly) m = AddNewPrograms(m);
             if (m == null || !Engine.IsInstalled)
             {
                 VistaDialog.Show(null, "Valco Office isn't installed on this computer.", "Valco Office Setup", MessageBoxButton.OK, DlgIcon.Info);
@@ -439,7 +467,7 @@ namespace ValcoSetup
             var all = new List<TreeViewItem>();
             void RefreshAll() { foreach (var i in all) (i.Tag as Action)?.Invoke(); }
 
-            var rootDesc = "Valco Office: a Windows Vista-style office suite: word processing, e-mail, code and web editing, and a classic taskbar.";
+            var rootDesc = "Valco Office: a Windows Vista-style office suite: word processing, spreadsheets, e-mail, web browsing, and code and web editing.";
             TreeViewItem root = null;
             root = Node("Valco Office", Mark, () => _selected.Values.Any(v => v), v => { foreach (var k in _selected.Keys.ToList()) _selected[k] = v; }, rootDesc, true);
             all.Add(root);
@@ -457,7 +485,7 @@ namespace ValcoSetup
             foreach (var (nm, desc2, get, set) in new (string, string, Func<bool>, Action<bool>)[]
             {
                 ("Desktop Shortcuts", "Puts a shortcut for each program on the desktop.", () => _engine.DesktopShortcuts, v => _engine.DesktopShortcuts = v),
-                ("File Type Associations", "Adds Valco programs to Open With for documents, e-mail messages, web pages and code files.", () => _engine.Associations, v => _engine.Associations = v),
+                ("File Type Associations", "Adds Valco programs to Open With for documents, workbooks, e-mail messages, web pages and code files.", () => _engine.Associations, v => _engine.Associations = v),
                 ("Valco Office Update", "Checks for updates when you sign in to Windows and lets you know when they're available.", () => _engine.AutoUpdate, v => _engine.AutoUpdate = v),
             })
             {
@@ -542,7 +570,7 @@ namespace ValcoSetup
                     sp.Children.Add(launch);
                     if (_engine.Manifest.Apps.Any(a => installed.ContainsKey(a.Id) && !string.IsNullOrEmpty(a.DefaultApps)))
                     {
-                        sp.Children.Add(Para("To open documents, e-mail links and web pages with Valco Office, make its programs your defaults. Windows asks you to confirm each one.", 10));
+                        sp.Children.Add(Para("To open documents, workbooks, e-mail links and web pages with Valco Office, make its programs your defaults. Windows asks you to confirm each one.", 10));
                         var def = new Button { Content = "Set _Default Programs...", HorizontalAlignment = HorizontalAlignment.Left, MinWidth = 160, Height = 25, Padding = new Thickness(10, 0, 10, 0) };
                         def.Click += (s, e) => new DefaultAppsWindow(this).ShowDialog();
                         sp.Children.Add(def);

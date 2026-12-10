@@ -206,6 +206,26 @@ namespace ValcoSetup
                 var src = Path.Combine(SourceDir ?? CacheDir, app.File);
                 P($"Copying files for {app.Name}...");
                 if (!File.Exists(src)) src = Path.Combine(CacheDir, app.File);
+                if (!File.Exists(src))
+                {
+                    // a program added after this computer's installation (e.g. a new Valco program): fetch it from its release
+                    Directory.CreateDirectory(CacheDir);
+                    var tag = !string.IsNullOrEmpty(app.Release) ? app.Release : "v" + Manifest.Version;
+                    var part = src + ".download";
+                    try
+                    {
+                        UpdateFeed.DownloadAsset(tag, app.File, part, (d, t) => P(t > 0 ? $"Downloading {app.Name}...  {d / 1048576.0:N0} of {t / 1048576.0:N0} MB" : $"Downloading {app.Name}...  {d / 1048576.0:N0} MB"), CancellationToken.None).GetAwaiter().GetResult();
+                        if (!string.IsNullOrEmpty(app.Sha256) && !Sha256(part).Equals(app.Sha256, StringComparison.OrdinalIgnoreCase))
+                            throw new InvalidDataException($"{app.Name} was damaged while downloading. Try again.");
+                        if (File.Exists(src)) File.Delete(src);
+                        File.Move(part, src);
+                    }
+                    catch (Exception ex) when (ex is not InvalidDataException)
+                    {
+                        try { File.Delete(part); } catch { }
+                        throw new FileNotFoundException($"{app.Name} couldn't be downloaded: {ex.Message} Check your Internet connection, or run the latest Valco Office Setup.");
+                    }
+                }
                 if (!File.Exists(src)) throw new FileNotFoundException($"The installation files for {app.Name} couldn't be found ({app.File}).");
                 if (!string.IsNullOrEmpty(app.Sha256) && !Sha256(src).Equals(app.Sha256, StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException($"The installation file for {app.Name} is damaged. Download Valco Office Setup again.");
@@ -453,7 +473,7 @@ namespace ValcoSetup
             var tools = Path.Combine(StartMenuDir, "Valco Office Tools");
             Directory.CreateDirectory(tools);
             ShellLink.Create(Path.Combine(tools, "Valco Office Update.lnk"), setupExe, "/update", SetupDir, "Check for and install updates to Valco Office", setupExe);
-            ShellLink.Create(Path.Combine(tools, "Set Default Programs.lnk"), setupExe, "/defaults", SetupDir, "Make Valco Office programs the defaults for documents, e-mail and web pages", setupExe);
+            ShellLink.Create(Path.Combine(tools, "Set Default Programs.lnk"), setupExe, "/defaults", SetupDir, "Make Valco Office programs the defaults for documents, workbooks, e-mail and web pages", setupExe);
             ShellLink.Create(Path.Combine(tools, "Valco Office Setup.lnk"), setupExe, "/maintenance", SetupDir, "Add or remove Valco Office programs, or repair the installation", setupExe);
             using (var run = Registry.LocalMachine.CreateSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Run"))
             {
