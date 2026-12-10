@@ -582,6 +582,7 @@ namespace ValcoSpreadsheets.Grid
             }
             DrawFilterButtons(dc, ws, visRows, visCols);
             DrawObjects(dc);
+            DrawShapePreview(dc);
 
             // ---- selection
             DrawSelection(dc);
@@ -598,6 +599,9 @@ namespace ValcoSpreadsheets.Grid
                     dc.DrawRectangle(null, new Pen(B(col), 1.5), new Rect(rp.X - 1, rp.Y - 1, rp.Width + 1, rp.Height + 1));
                 }
             }
+
+            if (PageBreakPreview && Pages != null) DrawPageBreaks(dc, cellArea);
+            if (Traces != null && Traces.Arrows.Count > 0) DrawTraces(dc);
 
             // ---- frozen pane lines
             if (FrozenRows > 0) dc.DrawLine(FreezePen, new Point(hx, Math.Floor(FrozenBottom) - 0.5), new Point(W, Math.Floor(FrozenBottom) - 0.5));
@@ -634,6 +638,149 @@ namespace ValcoSpreadsheets.Grid
                 return Color.FromRgb((byte)((bg.R * 3 + pc.R) / 4), (byte)((bg.G * 3 + pc.G) / 4), (byte)((bg.B * 3 + pc.B) / 4));
             }
             catch { return null; }
+        }
+
+        // ===================================================================== Page Break Preview
+        /// <summary>Page Break Preview: the print area, page numbers and page breaks (blue: dashed automatic, solid manual) drawn over the cells.</summary>
+        public bool PageBreakPreview;
+        public PageGrid Pages;
+        public HashSet<int> ManualRowBreaks = new(), ManualColBreaks = new();
+        /// <summary>A page break was dragged: (row break?, the break it was (last row/column before it, 0 for the print area edge), where it goes now).</summary>
+        public event Action<bool, int, int> PageBreakMoved;
+        (bool Row, int Index)? _breakDrag;
+        double _breakDragAt;
+        static readonly Brush OutsideArea = Frozen(new SolidColorBrush(Color.FromArgb(0xB0, 0x9A, 0x9A, 0x9A)));
+        static readonly Brush PageNumberBrush = Frozen(new SolidColorBrush(Color.FromArgb(0x50, 0x70, 0x70, 0x70)));
+        static readonly Brush BreakBlue = Frozen(new SolidColorBrush(Color.FromRgb(0x32, 0x50, 0xC8)));
+
+        void DrawPageBreaks(DrawingContext dc, Rect cellArea)
+        {
+            var area = Pages.Area;
+            var ar = CellRectPx(area);
+            var outside = new CombinedGeometry(GeometryCombineMode.Exclude, new RectangleGeometry(cellArea), new RectangleGeometry(ar));
+            dc.DrawGeometry(OutsideArea, null, outside);
+            dc.PushClip(new RectangleGeometry(cellArea));
+            // page numbers
+            int n = 0;
+            foreach (var pg in Pages.Pages)
+            {
+                n++;
+                var pr = CellRectPx(new CellRect(pg.R1, pg.C1, pg.R2, pg.C2));
+                var vis = Rect.Intersect(pr, cellArea);
+                if (vis.IsEmpty || vis.Width < 30 || vis.Height < 20) continue;
+                double size = Math.Clamp(Math.Min(pr.Width, pr.Height) / 5, 14, 72);
+                var ft = new FormattedText("Page " + n, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, new Typeface(new FontFamily("Calibri"), FontStyles.Normal, FontWeights.Bold, FontStretches.Normal), size, PageNumberBrush, 1.0);
+                dc.DrawText(ft, new Point(pr.X + (pr.Width - ft.Width) / 2, pr.Y + (pr.Height - ft.Height) / 2));
+            }
+            var solid = new Pen(BreakBlue, 2.5);
+            var dashed = new Pen(BreakBlue, 2.5) { DashStyle = new DashStyle(new double[] { 2, 1.5 }, 0) };
+            for (int i = 0; i < Pages.RowPages.Count - 1; i++)
+            {
+                int last = Pages.RowPages[i].Item2;
+                double y = RowY(last + 1);
+                dc.DrawLine(ManualRowBreaks.Contains(last) ? solid : dashed, new Point(ar.X, y), new Point(ar.Right, y));
+            }
+            for (int i = 0; i < Pages.ColPages.Count - 1; i++)
+            {
+                int last = Pages.ColPages[i].Item2;
+                double x = ColX(last + 1);
+                dc.DrawLine(ManualColBreaks.Contains(last) ? solid : dashed, new Point(x, ar.Y), new Point(x, ar.Bottom));
+            }
+            dc.DrawRectangle(null, new Pen(BreakBlue, 3), ar);
+            if (_breakDrag.HasValue)
+            {
+                var pen = new Pen(Brushes.DimGray, 2) { DashStyle = DashStyles.Dash };
+                if (_breakDrag.Value.Row) dc.DrawLine(pen, new Point(ar.X, _breakDragAt), new Point(ar.Right, _breakDragAt));
+                else dc.DrawLine(pen, new Point(_breakDragAt, ar.Y), new Point(_breakDragAt, ar.Bottom));
+            }
+            dc.Pop();
+        }
+
+        /// <summary>The page break line under the mouse in Page Break Preview.</summary>
+        (bool Row, int Index)? BreakAt(Point p)
+        {
+            if (!PageBreakPreview || Pages == null || p.X < HeaderW || p.Y < HeaderH) return null;
+            var ar = CellRectPx(Pages.Area);
+            if (p.X < ar.X - 4 || p.X > ar.Right + 4 || p.Y < ar.Y - 4 || p.Y > ar.Bottom + 4) return null;
+            for (int i = 0; i < Pages.RowPages.Count - 1; i++) { int last = Pages.RowPages[i].Item2; if (Math.Abs(p.Y - RowY(last + 1)) <= 4) return (true, last); }
+            for (int i = 0; i < Pages.ColPages.Count - 1; i++) { int last = Pages.ColPages[i].Item2; if (Math.Abs(p.X - ColX(last + 1)) <= 4) return (false, last); }
+            return null;
+        }
+
+        /// <summary>Trace Precedents/Dependents arrows (shared by the window; drawn for the arrows that touch this sheet).</summary>
+        public TraceSet Traces;
+        static readonly Brush TraceBlue = Frozen(new SolidColorBrush(Color.FromRgb(0x00, 0x00, 0xFF)));
+        static readonly Brush TraceRed = Frozen(new SolidColorBrush(Color.FromRgb(0xFF, 0x00, 0x00)));
+
+        void DrawTraces(DrawingContext dc)
+        {
+            string me = Sheet.Name;
+            Point Center(int r, int c) { var rp = CellRectPx(new CellRect(r, c, r, c)); return new Point(rp.X + Math.Min(rp.Width / 2, 12 * Zoom), rp.Y + rp.Height / 2); }
+            foreach (var a in Traces.OnSheet(me))
+            {
+                var brush = a.Error ? TraceRed : TraceBlue;
+                var pen = new Pen(brush, 1.3);
+                bool fromHere = string.Equals(a.From.Sheet, me, StringComparison.OrdinalIgnoreCase);
+                bool toHere = string.Equals(a.ToSheet, me, StringComparison.OrdinalIgnoreCase);
+                Point from, to;
+                if (fromHere && toHere)
+                {
+                    var fr = a.From.Rect;
+                    if (fr.Count > 1)
+                    {
+                        // the range gets a box; the arrow starts at its first cell
+                        var rp = CellRectPx(fr);
+                        dc.DrawRectangle(null, new Pen(brush, 1.6), new Rect(rp.X - 0.5, rp.Y - 0.5, rp.Width, rp.Height));
+                    }
+                    from = Center(Math.Max(1, fr.R1), Math.Max(1, fr.C1));
+                    to = Center(a.ToRow, a.ToCol);
+                }
+                else if (toHere)
+                {
+                    // from another sheet: a dashed arrow from a little worksheet icon
+                    to = Center(a.ToRow, a.ToCol);
+                    from = new Point(to.X - 48 * Zoom, to.Y - 22 * Zoom);
+                    SheetGlyph(dc, from, brush);
+                    pen.DashStyle = DashStyles.Dash;
+                }
+                else
+                {
+                    // read by a formula on another sheet
+                    from = Center(Math.Max(1, a.From.Rect.R1), Math.Max(1, a.From.Rect.C1));
+                    to = new Point(from.X + 48 * Zoom, from.Y - 22 * Zoom);
+                    pen.DashStyle = DashStyles.Dash;
+                    Arrow(dc, from, to, pen, brush);
+                    SheetGlyph(dc, to, brush);
+                    continue;
+                }
+                Arrow(dc, from, to, pen, brush);
+            }
+        }
+
+        static void Arrow(DrawingContext dc, Point from, Point to, Pen pen, Brush brush)
+        {
+            var v = to - from;
+            double len = v.Length;
+            dc.DrawEllipse(brush, null, from, 2.6, 2.6);
+            if (len < 1) return;
+            v /= len;
+            var n = new Vector(-v.Y, v.X);
+            var tip = to; var back = to - v * 9;
+            dc.DrawLine(pen, from, back);
+            var g = new StreamGeometry();
+            using (var c = g.Open()) { c.BeginFigure(tip, true, true); c.LineTo(back + n * 3.6, true, false); c.LineTo(back - n * 3.6, true, false); }
+            g.Freeze();
+            dc.DrawGeometry(brush, null, g);
+        }
+
+        static void SheetGlyph(DrawingContext dc, Point at, Brush brush)
+        {
+            var r = new Rect(at.X - 7, at.Y - 6, 14, 12);
+            dc.DrawRectangle(Brushes.White, new Pen(brush, 1), r);
+            var thin = new Pen(brush, 0.6);
+            dc.DrawLine(thin, new Point(r.X, r.Y + 4), new Point(r.Right, r.Y + 4));
+            dc.DrawLine(thin, new Point(r.X, r.Y + 8), new Point(r.Right, r.Y + 8));
+            dc.DrawLine(thin, new Point(r.X + 5, r.Y), new Point(r.X + 5, r.Bottom));
         }
 
         static readonly Color[] RefColors = { Color.FromRgb(0x00, 0x00, 0xFF), Color.FromRgb(0x00, 0x80, 0x00), Color.FromRgb(0x99, 0x00, 0xCC), Color.FromRgb(0x80, 0x00, 0x00), Color.FromRgb(0x00, 0xCC, 0x33), Color.FromRgb(0xFF, 0x66, 0x00) };
@@ -684,6 +831,21 @@ namespace ValcoSpreadsheets.Grid
                 var (frac, barColor) = cfr.DataBar.Value;
                 var br = new LinearGradientBrush(barColor, Color.FromArgb(0x30, barColor.R, barColor.G, barColor.B), 0);
                 dc.DrawRectangle(br, null, new Rect(cell.X + 1, cell.Y + 2, Math.Max(0, (cell.Width - 3) * frac), cell.Height - 4));
+                if (cfr.BarOnly) return;
+            }
+            if (cfr.Icon.HasValue)
+            {
+                // the icon sits at the left of the cell, like Excel; the value keeps its own alignment
+                double sz = Math.Min(cell.Height - 3, 16 * Zoom);
+                if (sz > 3)
+                {
+                    var ir = new Rect(cell.X + 2 * Zoom, cell.Y + (cell.Height - sz) / 2, sz, sz);
+                    dc.PushClip(new RectangleGeometry(cell));
+                    IconSets.Draw(dc, cfr.Icon.Value.Style, cfr.Icon.Value.Index, ir);
+                    dc.Pop();
+                    if (cfr.IconOnly) return;
+                    if (h == XLAlignmentHorizontalValues.Left) pad += sz + 2 * Zoom;
+                }
             }
 
             var ft = new FormattedText(text, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, face, sizePx, B(fontColor), dip);
@@ -979,11 +1141,15 @@ namespace ValcoSpreadsheets.Grid
         {
             public ChartModel Chart;
             public IXLPicture Picture;
+            public ShapeModel Shape;
             public int Row, Col;
             public double OffX, OffY, W, H;
         }
 
         public Func<IEnumerable<ChartModel>> ChartsSource;
+        public Func<IEnumerable<ShapeModel>> ShapesSource;
+        /// <summary>A shape was double-clicked: type its text.</summary>
+        public event Action<SheetObject> ObjectEditRequested;
         public SheetObject Selected;
         public event Action<SheetObject> ObjectSelected;
         public event Action<SheetObject, int, int, double, double, double, double> ObjectMoved; // obj, row, col, offX, offY, w, h
@@ -1006,12 +1172,15 @@ namespace ValcoSpreadsheets.Grid
             if (ChartsSource != null)
                 foreach (var c in ChartsSource().Where(c => c.Sheet == Sheet.Name))
                     list.Add(new SheetObject { Chart = c, Row = c.Row, Col = c.Col, OffX = c.OffsetX, OffY = c.OffsetY, W = c.Width, H = c.Height });
+            if (ShapesSource != null)
+                foreach (var sh in ShapesSource().Where(x => x.Sheet == Sheet.Name))
+                    list.Add(new SheetObject { Shape = sh, Row = sh.Row, Col = sh.Col, OffX = sh.OffsetX, OffY = sh.OffsetY, W = sh.Width, H = sh.Height });
             return list;
         }
 
         public Rect ObjectRect(SheetObject o) => new Rect(ColX(o.Col) + o.OffX * Zoom, RowY(o.Row) + o.OffY * Zoom, o.W * Zoom, o.H * Zoom);
 
-        bool SameObject(SheetObject a, SheetObject b) => a != null && b != null && (a.Chart != null ? a.Chart == b.Chart : a.Picture == b.Picture);
+        bool SameObject(SheetObject a, SheetObject b) => a != null && b != null && (a.Chart != null ? a.Chart == b.Chart : a.Shape != null ? a.Shape == b.Shape : a.Picture == b.Picture);
 
         void DrawObjects(DrawingContext dc)
         {
@@ -1035,6 +1204,13 @@ namespace ValcoSpreadsheets.Grid
                         _pics[o.Picture] = bmp;
                     }
                     if (bmp != null) dc.DrawImage(bmp, r);
+                }
+                else if (o.Shape != null)
+                {
+                    if (_editingShape == o.Shape) continue;
+                    dc.PushTransform(new TranslateTransform(r.X, r.Y));
+                    ShapeRenderer.Draw(dc, o.Shape, o.W * Zoom, o.H * Zoom, Zoom);
+                    dc.Pop();
                 }
                 else
                 {
@@ -1064,6 +1240,10 @@ namespace ValcoSpreadsheets.Grid
         Point _objStart;
         SheetObject _objOrig;
 
+        /// <summary>The shape whose text is being typed (drawn by the editor instead).</summary>
+        ShapeModel _editingShape;
+        public void SetEditingShape(ShapeModel s) { _editingShape = s; InvalidateVisual(); }
+
         public void ClearObjectSelection() { if (Selected != null) { Selected = null; ObjectSelected?.Invoke(null); InvalidateVisual(); } }
 
         bool ObjectMouseDown(Point p, MouseButtonEventArgs e)
@@ -1083,7 +1263,7 @@ namespace ValcoSpreadsheets.Grid
             if (hit == null) { ClearObjectSelection(); return false; }
             Selected = hit;
             ObjectSelected?.Invoke(hit);
-            if (e.ClickCount == 2) { ObjectMenuRequested?.Invoke(hit, p); return true; }
+            if (e.ClickCount == 2) { if (hit.Shape != null) ObjectEditRequested?.Invoke(hit); else ObjectMenuRequested?.Invoke(hit, p); return true; }
             StartObjectDrag(hit, -1, p);
             InvalidateVisual();
             return true;
@@ -1092,7 +1272,7 @@ namespace ValcoSpreadsheets.Grid
         void StartObjectDrag(SheetObject o, int handle, Point p)
         {
             _objOrig = o; _objHandle = handle; _objStart = p;
-            _objDrag = new SheetObject { Chart = o.Chart, Picture = o.Picture, Row = o.Row, Col = o.Col, OffX = o.OffX, OffY = o.OffY, W = o.W, H = o.H };
+            _objDrag = new SheetObject { Chart = o.Chart, Picture = o.Picture, Shape = o.Shape, Row = o.Row, Col = o.Col, OffX = o.OffX, OffY = o.OffY, W = o.W, H = o.H };
             _drag = Drag.Object;
             Focus();
             CaptureMouse();
@@ -1114,7 +1294,8 @@ namespace ValcoSpreadsheets.Grid
                     if (_objHandle is 2 or 3 or 4) rr += dx;
                     if (_objHandle is 0 or 1 or 2) t += dy;
                     if (_objHandle is 4 or 5 or 6) b += dy;
-                    r = new Rect(new Point(Math.Min(l, rr - 20), Math.Min(t, b - 20)), new Point(Math.Max(rr, l + 20), Math.Max(b, t + 20)));
+                    double min = o.Shape?.IsLine == true ? 0 : 20;
+                    r = new Rect(new Point(Math.Min(l, rr - min), Math.Min(t, b - min)), new Point(Math.Max(rr, l + min), Math.Max(b, t + min)));
                     break;
             }
             // back to an anchor cell + offset
@@ -1139,6 +1320,141 @@ namespace ValcoSpreadsheets.Grid
         }
 
         public void ForgetPictureCache() => _pics.Clear();
+
+        // ===================================================================== drawing a new shape with the mouse
+        /// <summary>The preset being drawn (Insert > Shapes, then drag on the sheet), or null.</summary>
+        public string DrawTool { get; private set; }
+        bool _drawTextBox, _drawing, _drawPressed;
+        List<Point> _drawPts;
+        Point _drawStart, _drawEnd;
+        /// <summary>preset, text box, box in canvas pixels, points in canvas pixels (lines, freeform, scribble), closed.</summary>
+        public event Action<string, bool, Rect, List<Point>, bool> ShapeDrawn;
+
+        public void BeginDraw(string preset, bool textBox)
+        {
+            DrawTool = preset; _drawTextBox = textBox; _drawing = false; _drawPressed = false; _drawPts = null;
+            Cursor = Cursors.Cross;
+            Focus();
+        }
+
+        public void CancelDraw()
+        {
+            if (DrawTool == null) return;
+            // a freeform with enough points is kept, like pressing Esc in Excel
+            if (DrawTool == "freeform" && _drawing && _drawPts != null && _drawPts.Count >= 2) { FinishDraw(false); return; }
+            DrawTool = null; _drawing = false; _drawPts = null;
+            if (IsMouseCaptured) ReleaseMouseCapture();
+            Cursor = null;
+            InvalidateVisual();
+        }
+
+        /// <summary>The anchor (cell and offset in unzoomed pixels) of a point on the canvas.</summary>
+        public (int Row, int Col, double OffX, double OffY) AnchorAt(Point p)
+        {
+            BuildLanes();
+            var (row, col) = CellAt(new Point(Math.Max(HeaderW + 1, p.X), Math.Max(HeaderH + 1, p.Y)));
+            row = Math.Max(1, row); col = Math.Max(1, col);
+            return (row, col, Math.Max(0, (p.X - ColX(col)) / Zoom), Math.Max(0, (p.Y - RowY(row)) / Zoom));
+        }
+
+        void DrawDown(Point p, MouseButtonEventArgs e)
+        {
+            _drawPressed = true;
+            if (DrawTool == "freeform")
+            {
+                if (!_drawing) { _drawing = true; _drawPts = new List<Point> { p }; }
+                else if (e.ClickCount >= 2) { FinishDraw(false); return; }
+                else if (_drawPts.Count >= 3 && (p - _drawPts[0]).Length <= 6) { FinishDraw(true); return; }
+                else _drawPts.Add(p);
+                _drawEnd = p;
+                CaptureMouse();
+                InvalidateVisual();
+                return;
+            }
+            _drawing = true;
+            _drawStart = _drawEnd = p;
+            _drawPts = DrawTool == "scribble" ? new List<Point> { p } : null;
+            CaptureMouse();
+        }
+
+        void DrawMove(Point p)
+        {
+            if (!_drawing) return;
+            if (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) && DrawTool is not ("freeform" or "scribble"))
+            {
+                // Shift keeps a square / circle, or a straight 45° line
+                double dx = p.X - _drawStart.X, dy = p.Y - _drawStart.Y, m = Math.Max(Math.Abs(dx), Math.Abs(dy));
+                p = new Point(_drawStart.X + Math.Sign(dx == 0 ? 1 : dx) * m, _drawStart.Y + Math.Sign(dy == 0 ? 1 : dy) * m);
+            }
+            _drawEnd = p;
+            if (_drawPressed && _drawPts != null && DrawTool is "freeform" or "scribble" && (p - _drawPts[^1]).Length >= 3) _drawPts.Add(p);
+            InvalidateVisual();
+        }
+
+        void DrawUp(Point p)
+        {
+            _drawPressed = false;
+            if (!_drawing) return;
+            if (DrawTool == "freeform")
+            {
+                // a dragged stroke stays part of the freeform; keep going until a double-click or the start point
+                if (IsMouseCaptured) ReleaseMouseCapture();
+                return;
+            }
+            DrawMove(p);
+            FinishDraw(false);
+        }
+
+        void FinishDraw(bool closed)
+        {
+            string tool = DrawTool; bool tb = _drawTextBox;
+            var pts = _drawPts;
+            Rect box;
+            if (pts != null)
+            {
+                if (tool == "freeform" && !closed && pts.Count >= 3 && (pts[^1] - pts[0]).Length <= 6) closed = true;
+                box = new Rect(new Point(pts.Min(q => q.X), pts.Min(q => q.Y)), new Point(pts.Max(q => q.X), pts.Max(q => q.Y)));
+            }
+            else
+            {
+                box = new Rect(_drawStart, _drawEnd);
+                pts = new List<Point> { _drawStart, _drawEnd };
+            }
+            DrawTool = null; _drawing = false; _drawPts = null;
+            if (IsMouseCaptured) ReleaseMouseCapture();
+            Cursor = null;
+            InvalidateVisual();
+            if (pts.Count >= 1) ShapeDrawn?.Invoke(tool, tb, box, pts, closed);
+        }
+
+        void DrawShapePreview(DrawingContext dc)
+        {
+            if (DrawTool == null || !_drawing) return;
+            var pen = new Pen(new SolidColorBrush(Color.FromRgb(0x4F, 0x81, 0xBD)), 1.5);
+            if (_drawPts != null)
+            {
+                var g = new StreamGeometry();
+                using (var c = g.Open())
+                {
+                    c.BeginFigure(_drawPts[0], false, false);
+                    c.PolyLineTo(_drawPts.Skip(1).Concat(DrawTool == "freeform" ? new[] { _drawEnd } : Array.Empty<Point>()).ToList(), true, true);
+                }
+                dc.DrawGeometry(null, pen, g);
+                return;
+            }
+            var r = new Rect(_drawStart, _drawEnd);
+            var m = new ShapeModel { Preset = DrawTool, Fill = "4F81BD", Line = "385D8A", LineWidth = 1 };
+            if (_drawTextBox) { m.Fill = null; m.Line = "000000"; m.LineDash = true; }
+            if (m.IsLine)
+            {
+                dc.DrawLine(pen, _drawStart, _drawEnd);
+                return;
+            }
+            dc.PushOpacity(0.5);
+            dc.PushTransform(new TranslateTransform(r.X, r.Y));
+            ShapeRenderer.Draw(dc, m, r.Width, r.Height, Zoom);
+            dc.Pop(); dc.Pop();
+        }
 
         // ===================================================================== mouse
         enum Drag { None, Select, ColHeaders, RowHeaders, ColResize, RowResize, Fill, Move, PointRef, Object }
@@ -1177,6 +1493,18 @@ namespace ValcoSpreadsheets.Grid
             base.OnMouseMove(e);
             var p = e.GetPosition(this);
             _lastMouse = p;
+            if (DrawTool != null) { Cursor = Cursors.Cross; DrawMove(p); return; }
+            if (_breakDrag.HasValue)
+            {
+                _breakDragAt = _breakDrag.Value.Row ? p.Y : p.X;
+                InvalidateVisual();
+                return;
+            }
+            if (_drag == Drag.None && BreakAt(p) is { } hb)
+            {
+                Cursor = hb.Row ? Cursors.SizeNS : Cursors.SizeWE;
+                return;
+            }
             if (_drag == Drag.None)
             {
                 Cursor c = null;
@@ -1280,6 +1608,24 @@ namespace ValcoSpreadsheets.Grid
             var p = e.GetPosition(this);
             bool shift = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift), ctrl = Keyboard.Modifiers.HasFlag(ModifierKeys.Control);
             BuildLanes();
+
+            // Insert > Shapes: draw the new shape
+            if (DrawTool != null)
+            {
+                if (p.X > HeaderW && p.Y > HeaderH) DrawDown(p, e); else CancelDraw();
+                e.Handled = true;
+                return;
+            }
+
+            // Page Break Preview: drag a page break
+            if (Mode == EditMode.Ready && BreakAt(p) is { } pageBreak)
+            {
+                _breakDrag = pageBreak;
+                _breakDragAt = pageBreak.Row ? p.Y : p.X;
+                CaptureMouse();
+                e.Handled = true;
+                return;
+            }
 
             // formula editing: clicking a cell inserts a reference
             if ((Mode == EditMode.Enter || Mode == EditMode.Edit || Mode == EditMode.Point) && WantsReference?.Invoke() == true && p.X > HeaderW && p.Y > HeaderH)
@@ -1394,6 +1740,20 @@ namespace ValcoSpreadsheets.Grid
         protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
         {
             base.OnMouseLeftButtonUp(e);
+            if (DrawTool != null) { DrawUp(e.GetPosition(this)); return; }
+            if (_breakDrag.HasValue)
+            {
+                var b = _breakDrag.Value;
+                _breakDrag = null;
+                ReleaseMouseCapture();
+                var (row, col) = CellAt(e.GetPosition(this));
+                int to;
+                if (b.Row) { var y = e.GetPosition(this).Y; to = row <= 0 ? b.Index : (y - RowY(row) < Layout.Rows.Size(row) * Zoom / 2 ? row - 1 : row); }
+                else { var x = e.GetPosition(this).X; to = col <= 0 ? b.Index : (x - ColX(col) < Layout.Cols.Size(col) * Zoom / 2 ? col - 1 : col); }
+                InvalidateVisual();
+                if (to != b.Index) PageBreakMoved?.Invoke(b.Row, b.Index, to);
+                return;
+            }
             EndDrag();
         }
 
@@ -1552,7 +1912,7 @@ namespace ValcoSpreadsheets.Grid
     /// <summary>Evaluates the common conditional formats (cell value rules, colour scales, data bars) for drawing.</summary>
     public class CondFormatCache
     {
-        public struct Result { public Color? Fill, Font; public bool Bold; public (double, Color)? DataBar; }
+        public struct Result { public Color? Fill, Font; public bool Bold; public (double, Color)? DataBar; public bool BarOnly; public (XLIconSetStyle Style, int Index)? Icon; public bool IconOnly; }
         readonly IXLWorksheet _ws;
         readonly XLWorkbook _wb;
         readonly List<(CellRect Range, IXLConditionalFormat Cf)> _list = new();
@@ -1638,6 +1998,14 @@ namespace ValcoSpreadsheets.Grid
                                 double frac = max > min ? (num.Value - min) / (max - min) : 1;
                                 var color = XlColors.ToWpf(cf.Colors.Values.FirstOrDefault(), _wb) ?? Color.FromRgb(0x63, 0x8E, 0xC6);
                                 res.DataBar = (Math.Clamp(0.1 + frac * 0.9, 0, 1), color);
+                                try { res.BarOnly = cf.ShowBarOnly; } catch { }
+                            }
+                            break;
+                        case XLConditionalFormatType.IconSet:
+                            if (num.HasValue)
+                            {
+                                int idx = IconIndex(cf, range, num.Value);
+                                if (idx >= 0) { res.Icon = (cf.IconSetStyle, idx); res.IconOnly = cf.ShowIconOnly; }
                             }
                             break;
                     }
@@ -1648,6 +2016,50 @@ namespace ValcoSpreadsheets.Grid
         }
 
         static string Strip(string s) => s.Trim('"');
+
+        /// <summary>Which icon of the set a value gets: the last threshold it reaches (thresholds are numbers, percents, percentiles or formulas).</summary>
+        int IconIndex(IXLConditionalFormat cf, CellRect range, double n)
+        {
+            int count = IconSets.Count(cf.IconSetStyle);
+            var keys = cf.Values.Keys.OrderBy(k => k).ToList();
+            var nums = new List<double>();
+            foreach (var c in _ws.Range(range.R1, range.C1, range.R2, range.C2).CellsUsed()) { try { var v = c.Value; if (v.IsNumber) nums.Add(v.GetNumber()); } catch { } }
+            if (nums.Count == 0) return -1;
+            nums.Sort();
+            double min = nums[0], max = nums[^1];
+            int idx = 0;
+            // the first threshold is the bottom of the set; the others decide
+            for (int i = 1; i < keys.Count && i < count; i++)
+            {
+                int k = keys[i];
+                var raw = Strip(cf.Values[k]?.Value ?? "0");
+                if (raw.StartsWith("=")) raw = raw.Substring(1);
+                double t;
+                if (!double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out t))
+                {
+                    try { var ev = _ws.Evaluate(raw); t = ev.IsNumber ? ev.GetNumber() : 0; } catch { t = 0; }
+                }
+                var type = cf.ContentTypes.TryGetValue(k, out var ct) ? ct : XLCFContentType.Percent;
+                double threshold = type switch
+                {
+                    XLCFContentType.Percent => min + (max - min) * t / 100,
+                    XLCFContentType.Percentile => Percentile(nums, t / 100),
+                    _ => t
+                };
+                var op = cf.IconSetOperators.TryGetValue(k, out var o) ? o : XLCFIconSetOperator.EqualOrGreaterThan;
+                if (op == XLCFIconSetOperator.GreaterThan ? n > threshold : n >= threshold - 1e-12) idx = i;
+            }
+            if (cf.ReverseIconOrder) idx = count - 1 - idx;
+            return idx;
+        }
+
+        static double Percentile(List<double> sorted, double p)
+        {
+            if (sorted.Count == 1) return sorted[0];
+            double pos = Math.Clamp(p, 0, 1) * (sorted.Count - 1);
+            int lo = (int)Math.Floor(pos); int hi = Math.Min(sorted.Count - 1, lo + 1);
+            return sorted[lo] + (sorted[hi] - sorted[lo]) * (pos - lo);
+        }
 
         bool CellIs(IXLConditionalFormat cf, XLCellValue v, double? num)
         {

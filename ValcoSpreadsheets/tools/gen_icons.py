@@ -81,6 +81,24 @@ G('IconVMiddle', P(None, 'P_Bar', 'M7,8.5 H17 M7,12 H17 M9,15.5 H15'))
 G('IconVBottom', P(None, 'P_Tbl', 'M3,21 H21'), P(None, 'P_Bar', 'M7,10 H17 M7,13.5 H17 M9,17 H15'))
 G('IconSpecialPaste', R('B_Clip', 'P_ClipB', 3, 4, 15, 18, 1.5), R('B_Grey', 'P_Grey', 7, 2, 7, 4, 1), grid(10, 10, 11, 12, 2, 2, False))
 
+# PivotTables and What-If Analysis
+G('IconPivotTable', grid(2.5, 3.5, 19, 17, 4, 3, True), R('B_TblHead', None, 3, 4, 6, 16), P('B_Green', 'P_Green', 'M14,9 C18,9 19.5,11 19.5,14.5 H21.5 L18.5,18.5 L15.5,14.5 H17.5 C17.5,12.5 16.5,11 14,11 Z'))
+G('IconFieldList', R('#FFFFFFFF', 'P_Tbl', 3, 2.5, 18, 19), R('B_TblHead', None, 3.5, 3, 17, 3.5), R('#FFFFFFFF', 'P_GreyThin', 5, 9, 3, 3), R('#FFFFFFFF', 'P_GreyThin', 5, 14, 3, 3), P(None, 'P_Check', 'M5.4,10.6 L6.4,11.6 L8.4,8.6'), P(None, 'P_Text', 'M10,10.5 H18 M10,15.5 H17'))
+G('IconWhatIf', grid(2, 6, 14, 15, 3, 2, False), E('B_Gold', 'P_Gold', 17.5, 7, 5.5), P('#FF6B4A00', None, 'M15.6,5.6 C15.6,4 16.4,3.2 17.6,3.2 C18.9,3.2 19.6,4 19.6,5 C19.6,6.6 18,6.7 18,8.4 H17 C17,6.2 18.5,6 18.5,5 C18.5,4.5 18.2,4.2 17.6,4.2 C17,4.2 16.7,4.6 16.7,5.6 Z M17,9.2 H18 V10.3 H17 Z'))
+G('IconFieldSettings', grid(2.5, 3.5, 15, 15, 3, 2, True), E('B_Grey', 'P_Grey', 17.5, 17, 4.8), E('#FFFFFFFF', 'P_Grey', 17.5, 17, 1.8))
+G('IconChangeSource', grid(2.5, 2.5, 13, 13, 3, 3, True), R('#FFFFFFFF', 'P_Dash', 9, 9, 13, 12.5), P('B_Arrow', 'P_Arrow', 'M10,18 H15 V15.5 L19.5,19 L15,22.5 V20 H10 Z'))
+G('IconMovePivot', grid(2.5, 2.5, 12, 12, 3, 3, True), P('B_Arrow', 'P_Arrow', 'M12,14 L16,14 L16,11.5 L21.5,16.5 L16,21.5 L16,19 L12,19 Z'))
+G('IconSubtotals', grid(2.5, 2.5, 19, 19, 5, 2, False), R('#FFDCE6F2', None, 3, 10.2, 18, 3.4), R('#FFDCE6F2', None, 3, 17.8, 18, 3.4), P('#FF2B5797', None, 'M15,11 H19 V11.8 H16.2 L17.6,13 L16.2,14.2 H19 V15 H15 V14.4 L16.6,13 L15,11.6 Z'))
+G('IconGrandTotals', grid(2.5, 2.5, 19, 19, 4, 4, False), R('B_TblHead', None, 3, 17, 18, 4.3), R('B_TblHead', None, 17, 3, 4.3, 18))
+
+# Formula auditing
+G('IconTracePrecedents', grid(2, 2.5, 20, 19, 3, 3, False), R('#FFFFFFFF', 'P_Arrow', 3.5, 4, 5, 4.5), E('B_Arrow', None, 6, 6.2, 1.3), P(None, 'P_Arrow', 'M6,6.2 L16,16'), P('B_Arrow', 'P_Arrow', 'M18.5,18.5 L13.2,17.4 L17.4,13.2 Z'))
+G('IconTraceDependents', grid(2, 2.5, 20, 19, 3, 3, False), R('B_Gold', 'P_Gold', 3.5, 4, 5, 4.5), E('B_Arrow', None, 6, 6.2, 1.3), P(None, 'P_Arrow', 'M6,6.2 L13,13 M6,6.2 L13,6.2'), P('B_Arrow', 'P_Arrow', 'M15.5,15.5 L10.2,14.4 L14.4,10.2 Z'), P('B_Arrow', 'P_Arrow', 'M18,6.2 L13,3.4 V9 Z'))
+G('IconRemoveArrows', grid(2, 2.5, 16, 15, 3, 3, False), P(None, 'P_Arrow', 'M4,5 L12,13'), P('B_Arrow', 'P_Arrow', 'M14,15 L9.2,14 L13,10.2 Z'), P('B_Eraser', 'P_Red', 'M17,11 L22.5,16.5 L17.5,21.5 H13.5 L11,19 Z'))
+G('IconWatchWindow', R('B_Grey', 'P_Grey', 2.5, 3, 19, 18, 1.5), R('#FFFFFFFF', 'P_GreyThin', 4, 6.5, 16, 13), R('B_TblHead', None, 4.5, 7, 15, 3), P(None, 'P_Text', 'M6,13 H17 M6,16 H14'), E('#FFFFFFFF', 'P_Num', 17, 15.5, 3.2), P(None, 'P_Num', 'M19.4,17.9 L22,20.5'))
+G('IconCalcOptions', R('B_Grey', 'P_Grey', 3, 2.5, 14, 17, 1.5), R('#FFE8F3E0', 'P_GreyThin', 5, 4.5, 10, 3.5), R('B_Arrow', None, 5, 10, 2.5, 2.2), R('B_Arrow', None, 8.8, 10, 2.5, 2.2), R('B_Arrow', None, 12.5, 10, 2.5, 2.2), R('B_Arrow', None, 5, 14, 2.5, 2.2), R('B_Arrow', None, 8.8, 14, 2.5, 2.2), E('B_Gold', 'P_Gold', 17.5, 17.5, 4.8), E('#FFFFFFFF', 'P_Gold', 17.5, 17.5, 1.8))
+G('IconShapeEffects', R('#60000000', None, 7, 7, 14, 13, 1.5), R('B_Arrow', 'P_Arrow', 3, 3, 14, 13, 1.5), R('#B0FFFFFF', None, 5, 5.5, 6, 1.5))
+
 xaml = ('<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"\n'
         '                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">\n' + BRUSHES + extra + '\n'.join(out) + '\n</ResourceDictionary>\n')
 open(os.path.join(HERE, '..', 'src', 'ValcoSpreadsheets', 'Themes', 'SheetIcons.xaml'), 'w').write(xaml)

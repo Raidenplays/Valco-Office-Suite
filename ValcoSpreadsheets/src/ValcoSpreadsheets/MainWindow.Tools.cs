@@ -473,10 +473,18 @@ namespace ValcoSpreadsheets
                 var lo = XLColor.FromHtml(a); var hi = XLColor.FromHtml(z);
                 scales.Items.Add(Rule(n, () => ApplyCfRaw(cf => cf.ColorScale().LowestValue(lo).HighestValue(hi))));
             }
+            var icons = new MenuItem { Header = "Icon Sets" };
+            foreach (var (style, name) in IconSets.Gallery)
+            {
+                var st = style;
+                var item = Rule(name, () => ApplyCfRaw(cf => AddIconSet(cf, st)));
+                item.Icon = IconPreview(st);
+                icons.Items.Add(item);
+            }
             var clear = new MenuItem { Header = "Clear Rules" };
             clear.Items.Add(Rule("Clear Rules from Selected Cells", ClearCfSelection));
             clear.Items.Add(Rule("Clear Rules from Entire Sheet", () => { var ws = WS; Change("Clear Rules", () => ws.ConditionalFormats.RemoveAll(), structure: true); }));
-            return RB.Menu(highlight, top, bars, scales, new Separator(), clear);
+            return RB.Menu(highlight, top, bars, scales, icons, new Separator(), clear);
         }
 
         public record CfPreset(string Name, Action<IXLStyle> Apply);
@@ -518,6 +526,26 @@ namespace ValcoSpreadsheets
                     style(st);
                 }
             }, structure: true);
+        }
+
+        /// <summary>An icon set with Excel's default thresholds: equal percent bands of the range.</summary>
+        static void AddIconSet(IXLConditionalFormat cf, XLIconSetStyle style)
+        {
+            int n = IconSets.Count(style);
+            var set = cf.IconSet(style, false, false);
+            for (int i = 0; i < n; i++)
+                set.AddValue(XLCFIconSetOperator.EqualOrGreaterThan, ((int)Math.Round(100.0 * i / n)).ToString(System.Globalization.CultureInfo.InvariantCulture), XLCFContentType.Percent);
+        }
+
+        /// <summary>The whole set drawn small, for the menu.</summary>
+        static FrameworkElement IconPreview(XLIconSetStyle style)
+        {
+            int n = IconSets.Count(style);
+            var dv = new DrawingVisual();
+            using (var dc = dv.RenderOpen())
+                for (int i = 0; i < n; i++) IconSets.Draw(dc, style, n - 1 - i, new Rect(i * 13, 0, 12, 12));
+            var img = new System.Windows.Controls.Image { Source = new DrawingImage(dv.Drawing), Height = 12, Stretch = System.Windows.Media.Stretch.Uniform };
+            return img;
         }
 
         void ApplyCfRaw(Action<IXLConditionalFormat> rule)

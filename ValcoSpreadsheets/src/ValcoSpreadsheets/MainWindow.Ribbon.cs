@@ -23,7 +23,7 @@ namespace ValcoSpreadsheets
         ValcoTitleBar _title;
         ComboBox CbFont, CbSize, CbNumFmt;
         ToggleButton TbBold, TbItalic, TbUnderline, TbLeft, TbCenter, TbRight, TbTop, TbMiddle, TbBottom, TbWrap;
-        CheckBox CkGridView, CkGridPrint, CkHeadView, CkHeadPrint, CkGridlines2, CkFormulaBar, CkHeadings2;
+        CheckBox CkGridView, CkGridPrint, CkHeadView, CkHeadPrint, CkGridlines2, CkFormulaBar, CkHeadings2, CkRuler;
         Rectangle FontColorSwatch, FillColorSwatch;
         Color _fontColor = Color.FromRgb(0xFF, 0x00, 0x00), _fillColor = Color.FromRgb(0xFF, 0xFF, 0x00);
         FrameworkElement _fontColorBtn, _fillColorBtn, _bordersBtn;
@@ -210,9 +210,12 @@ namespace ValcoSpreadsheets
             // ---------------- Insert ----------------
             var insert = new RibbonTab("Insert")
                 .Add(RB.Group("Tables", null,
+                    RB.Split("IconPivotTable", "PivotTable", () => Cmd(InsertPivotTable), () => RB.Menu(
+                        RB.MI("PivotTable", () => Cmd(InsertPivotTable), "IconPivotTable")), "Summarize data using a PivotTable.", true),
                     RB.Large("IconTable", "Table", () => FormatAsTable("TableStyleMedium2"), "Create a table to manage and analyze related data. (Ctrl+T)")))
                 .Add(RB.Group("Illustrations", null,
-                    RB.Large("IconPicture", "Picture", InsertPicture, "Insert a picture from a file.")))
+                    RB.Large("IconPicture", "Picture", InsertPicture, "Insert a picture from a file."),
+                    RB.Large("IconShapes", "Shapes", null, "Insert ready-made shapes, such as rectangles and circles, arrows, lines, flowchart symbols, and callouts.", ShapesMenu)))
                 .Add(RB.Group("Charts", null,
                     RB.Large("IconColumnChart", "Column", () => InsertChart(ChartKind.Column), "Insert a column chart."),
                     RB.Large("IconLineChart", "Line", () => InsertChart(ChartKind.Line), "Insert a line chart."),
@@ -224,7 +227,8 @@ namespace ValcoSpreadsheets
                 .Add(RB.Group("Links", null,
                     RB.Large("IconLink", "Hyperlink", InsertHyperlink, "Create a link to a Web page, a picture, an e-mail address, or a program. (Ctrl+K)")))
                 .Add(RB.Group("Text", null,
-                    RB.Large("IconHeader", "Header\n& Footer", () => PageSetupDialogShow(), "Edit the page header or footer."),
+                    RB.Large("IconTextBox", "Text\nBox", () => BeginDrawShape("rect", true), "Draw a text box anywhere on the sheet."),
+                    RB.Large("IconHeader", "Header\n& Footer", () => SetViewMode(SheetViewMode.PageLayout), "Edit the page header or footer. The sheet switches to Page Layout view, where you can type the header and footer on the page."),
                     RB.Large("IconSymbol", "Symbol", InsertSymbol, "Insert characters that are not on your keyboard.")));
 
             // ---------------- Page Layout ----------------
@@ -298,10 +302,22 @@ namespace ValcoSpreadsheets
                         RB.Small("IconTable", "Create from Selection", CreateNamesFromSelection, "Automatically generate names from the selected cells."))))
                 .Add(RB.Group("Formula Auditing", null,
                     RB.Stack(
+                        RB.Small("IconTracePrecedents", "Trace Precedents", TracePrecedents, "Show arrows that indicate what cells affect the value of the currently selected cell."),
+                        RB.Small("IconTraceDependents", "Trace Dependents", TraceDependents, "Show arrows that indicate what cells are affected by the value of the currently selected cell."),
+                        RB.Split("IconRemoveArrows", "Remove Arrows", () => RemoveArrows(null), () => RB.Menu(
+                            RB.MI("Remove Arrows", () => RemoveArrows(null), "IconRemoveArrows"),
+                            RB.MI("Remove Precedent Arrows", () => RemoveArrows(false)),
+                            RB.MI("Remove Dependent Arrows", () => RemoveArrows(true))), "Remove the arrows drawn by Trace Precedents or Trace Dependents.", false)),
+                    RB.Stack(
                         RB.Toggle("IconFormula", "Show Formulas", b => { G.ShowFormulas = b; G.Redraw(); }, "Display the formula in each cell instead of the resulting value. (Ctrl+`)"),
-                        RB.Small("IconWarning", "Error Checking", ErrorChecking, "Check for common errors that occur in formulas."),
-                        RB.Small("IconPreviewResults", "Evaluate Formula", EvaluateFormulaDialog, "Evaluate each part of the formula to see its value."))))
+                        RB.Split("IconWarning", "Error Checking", ErrorChecking, () => RB.Menu(
+                            RB.MI("Error Checking...", ErrorChecking, "IconWarning"),
+                            RB.MI("Trace Error", TraceError),
+                            CircularMenu()), "Check for common errors that occur in formulas.", false),
+                        RB.Small("IconPreviewResults", "Evaluate Formula", EvaluateFormulaDialog, "Evaluate each part of the formula to see its value.")),
+                    RB.Large("IconWatchWindow", "Watch\nWindow", ShowWatchWindow, "Monitor the values of certain cells as changes are made to the sheet.")))
                 .Add(RB.Group("Calculation", null,
+                    RB.Large("IconCalcOptions", "Calculation\nOptions", null, "Specify when formulas and data tables are calculated.", CalcOptionsMenu),
                     RB.Large("IconCalcNow", "Calculate\nNow", CalculateNow, "Calculate the entire workbook now. (F9)")));
 
             // ---------------- Data ----------------
@@ -309,7 +325,7 @@ namespace ValcoSpreadsheets
                 .Add(RB.Group("Get External Data", null,
                     RB.Large("IconOpen", "From\nText", ImportText, "Import data from a text or CSV file into this sheet.")))
                 .Add(RB.Group("Connections", null,
-                    RB.Large("IconRefresh", "Refresh\nAll", CalculateNow, "Recalculate every formula in the workbook.")))
+                    RB.Large("IconRefresh", "Refresh\nAll", () => Cmd(RefreshAllData), "Refresh every PivotTable and data table, and recalculate every formula in the workbook.")))
                 .Add(RB.Group("Sort & Filter", null,
                     RB.Stack(RB.Small("IconSortAZ", null, () => SortQuick(false), "Sort A to Z"), RB.Small("IconSortZA", null, () => SortQuick(true), "Sort Z to A")),
                     RB.Large("IconSort", "Sort", SortDialogShow, "Launch the Sort dialog box to sort data based on several criteria at once."),
@@ -318,7 +334,11 @@ namespace ValcoSpreadsheets
                 .Add(RB.Group("Data Tools", null,
                     RB.Large("IconTextToColumns", "Text to\nColumns", TextToColumns, "Separate the contents of one cell into separate columns."),
                     RB.Large("IconRemoveDup", "Remove\nDuplicates", RemoveDuplicates, "Delete duplicate rows from a sheet."),
-                    RB.Large("IconValidation", "Data\nValidation", DataValidationDialog, "Prevent invalid data from being entered into a cell.")))
+                    RB.Large("IconValidation", "Data\nValidation", DataValidationDialog, "Prevent invalid data from being entered into a cell."),
+                    RB.Large("IconWhatIf", "What-If\nAnalysis", null, "Try out various values for the formulas in the sheet.", () => RB.Menu(
+                        RB.MI("Scenario Manager...", () => Cmd(ScenarioManager)),
+                        RB.MI("Goal Seek...", () => Cmd(GoalSeekDialogShow)),
+                        RB.MI("Data Table...", () => Cmd(DataTableDialogShow))))))
                 .Add(RB.Group("Outline", null,
                     RB.Large("IconGroup", "Group", GroupRows, "Tie a range of cells together so that they can be collapsed or expanded."),
                     RB.Large("IconGroup", "Ungroup", UngroupRows, "Ungroup a range of cells that were previously grouped."),
@@ -340,13 +360,17 @@ namespace ValcoSpreadsheets
             // ---------------- View ----------------
             CkGridlines2 = Check("Gridlines", b => { WS.ShowGridLines = b; _book.RaiseChanged(); G.Redraw(); SyncSheetToggles(); });
             CkFormulaBar = Check("Formula Bar", b => { Settings.Current.ShowFormulaBar = b; Settings.Save(); FormulaBar.Visibility = b ? Visibility.Visible : Visibility.Collapsed; });
+            CkRuler = Check("Ruler", b => { Settings.Current.ShowRuler = b; Settings.Save(); _pageLayout?.QueueRebuild(); });
+            CkRuler.ToolTip = "View the rulers in Page Layout view, and drag the shaded margins on them to change the page margins.";
             CkHeadings2 = Check("Headings", b => { G.ShowHeadings = b; WS.ShowRowColHeaders = b; G.Relayout(); SyncSheetToggles(); });
             var view = new RibbonTab("View")
                 .Add(RB.Group("Workbook Views", null,
-                    RB.Large("IconNormalView", "Normal", () => { }, "View the document in Normal view."),
+                    RB.Large("IconNormalView", "Normal", () => SetViewMode(SheetViewMode.Normal), "View the document in Normal view."),
+                    RB.Large("IconPageLayoutView", "Page\nLayout", () => SetViewMode(SheetViewMode.PageLayout), "View the document as it will appear on the printed page. Use this view to see where pages begin and end and to view any headers or footers on the page."),
+                    RB.Large("IconPageBreakPreview", "Page Break\nPreview", () => SetViewMode(SheetViewMode.PageBreakPreview), "View a preview of where pages will break when the document is printed."),
                     RB.Large("IconPreview", "Print\nPreview", PrintPreview, "See how the sheet will look when printed."),
                     RB.Large("IconFullScreen", "Full\nScreen", ToggleFullScreen, "View the document in Full Screen Mode.")))
-                .Add(RB.Group("Show/Hide", null, RB.Stack(CkGridlines2, CkFormulaBar, CkHeadings2)))
+                .Add(RB.Group("Show/Hide", null, RB.Stack(CkRuler, CkGridlines2, CkFormulaBar), RB.Stack(CkHeadings2)))
                 .Add(RB.Group("Zoom", null,
                     RB.Large("IconZoom", "Zoom", ZoomDialog, "Open the Zoom dialog box to specify the zoom level of the document."),
                     RB.Large("IconOnePage", "100%", () => SetZoom(1), "Zoom the document to 100% of the normal size."),
@@ -363,6 +387,8 @@ namespace ValcoSpreadsheets
                     RB.Large("IconMacro", "Macros", ShowMacros, "View the macros in this workbook.")));
 
             foreach (var t in new[] { home, insert, layout, formulas, data, review, view }) Ribbon.AddTab(t);
+            BuildPivotTabs();
+            BuildShapeTabs();
             if (Settings.Current.RibbonMinimized) Ribbon.ToggleMinimize();
 
             _title = new ValcoTitleBar(this, ShowValcoMenu, "Click here to open, save or print, and to see everything else you can do with your workbook.")
@@ -393,10 +419,9 @@ namespace ValcoSpreadsheets
                 b.Click += (s, e) => a();
                 return b;
             }
-            ViewButtons.Children.Add(V("IconNormalView", "Normal", true, () => { }));
-            ViewButtons.Children.Add(V("IconPageLayoutView", "Print Preview", false, PrintPreview));
-            ViewButtons.Children.Add(V("IconPageBreakPreview", "Page Setup", false, PageSetupDialogShow));
-            foreach (ToggleButton b in ViewButtons.Children) b.Click += (s, e) => { foreach (ToggleButton x in ViewButtons.Children) x.IsChecked = x == ViewButtons.Children[0]; };
+            ViewButtons.Children.Add(V("IconNormalView", "Normal", true, () => SetViewMode(SheetViewMode.Normal)));
+            ViewButtons.Children.Add(V("IconPageLayoutView", "Page Layout", false, () => SetViewMode(SheetViewMode.PageLayout)));
+            ViewButtons.Children.Add(V("IconPageBreakPreview", "Page Break Preview", false, () => SetViewMode(SheetViewMode.PageBreakPreview)));
         }
 
         static DataTemplate FontItemTemplate()
@@ -458,6 +483,8 @@ namespace ValcoSpreadsheets
             CkHeadView.IsChecked = CkHeadings2.IsChecked = heads;
             CkHeadPrint.IsChecked = WS.PageSetup.ShowRowAndColumnHeadings;
             CkFormulaBar.IsChecked = Settings.Current.ShowFormulaBar;
+            CkRuler.IsChecked = Settings.Current.ShowRuler;
+            CkRuler.IsEnabled = _viewMode == SheetViewMode.PageLayout;
         }
 
         // ===================================================================== Valco menu

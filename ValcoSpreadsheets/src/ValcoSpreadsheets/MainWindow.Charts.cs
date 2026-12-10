@@ -18,6 +18,7 @@ namespace ValcoSpreadsheets
             G.ObjectMoved += (o, row, col, ox, oy, w, h) =>
             {
                 if (o.Chart != null) ChangeCharts(o.Chart.Kind + " Chart", list => { var c = list.First(x => x == o.Chart); c.Row = row; c.Col = col; c.OffsetX = ox; c.OffsetY = oy; c.Width = w; c.Height = h; });
+                else if (o.Shape != null) ChangeShapes(o.Shape.TextBox ? "Move Text Box" : "Move Shape", list => { var c = o.Shape; c.Row = row; c.Col = col; c.OffsetX = ox; c.OffsetY = oy; c.Width = w; c.Height = h; });
                 else if (o.Picture != null)
                 {
                     var pic = o.Picture; var ws = WS;
@@ -27,7 +28,8 @@ namespace ValcoSpreadsheets
                 G.InvalidateVisual();
             };
             G.ObjectMenuRequested += (o, p) => ShowObjectMenu(o, p);
-            G.ObjectSelected += o => { StatusMsg.Text = o == null ? "" : o.Chart != null ? "Chart selected. Drag to move it, drag a handle to resize it, or right-click for chart options." : "Picture selected."; };
+            G.ObjectSelected += o => { StatusMsg.Text = o == null ? "" : o.Chart != null ? "Chart selected. Drag to move it, drag a handle to resize it, or right-click for chart options." : o.Shape != null ? "Shape selected. Double-click to type in it, drag to move it, or right-click for formatting." : "Picture selected."; };
+            HookShapes();
         }
 
         /// <summary>Changes the chart list with undo.</summary>
@@ -68,8 +70,10 @@ namespace ValcoSpreadsheets
             var o = G.Selected;
             if (o == null) return;
             if (o.Chart != null) ChangeCharts("Delete Chart", list => list.Remove(o.Chart));
+            else if (o.Shape != null) { EndShapeEdit(false); var sh = o.Shape; ChangeShapes("Delete Shape", list => list.Remove(sh)); }
             else if (o.Picture != null) { var pic = o.Picture; Change("Delete Picture", () => pic.Delete(), structure: true); G.ForgetPictureCache(); }
             G.ClearObjectSelection();
+            SyncShapeUi();
         }
 
         void ShowObjectMenu(SheetCanvas.SheetObject o, Point p)
@@ -101,6 +105,7 @@ namespace ValcoSpreadsheets
                 m.Items.Add(RB.MI("Copy Chart as Picture", () => CopyChartPicture(ch)));
                 m.Items.Add(RB.MI("Delete", DeleteSelectedObject, "IconDelete", "Del"));
             }
+            else if (o.Shape != null) AddShapeMenuItems(m, o.Shape, G);
             else
             {
                 m.Items.Add(RB.MI("Reset Size", () =>

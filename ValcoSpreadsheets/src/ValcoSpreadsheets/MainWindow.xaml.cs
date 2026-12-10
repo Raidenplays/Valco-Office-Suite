@@ -56,7 +56,7 @@ namespace ValcoSpreadsheets
             Loaded += (s, e) =>
             {
                 G.Focus();
-                Updates.CheckOnStartup(this, "sheets", "Valco Spreadsheets");
+                if (!App.SelfTesting) Updates.CheckOnStartup(this, "sheets", "Valco Spreadsheets");
             };
             _autoRecover = new DispatcherTimer { Interval = TimeSpan.FromMinutes(Math.Max(1, Settings.Current.AutoRecoverMinutes)) };
             _autoRecover.Tick += (s, e) => SaveRecovery();
@@ -113,6 +113,8 @@ namespace ValcoSpreadsheets
             FormulaBox.TextChanged += FormulaBox_TextChanged;
             FormulaBox.PreviewKeyDown += FormulaBox_PreviewKeyDown;
             NameBox.KeyDown += NameBox_KeyDown;
+            Valco.UI.ChromeTheme.Field(NameBox);
+            Valco.UI.OfficeTheme.Changed += () => Dispatcher.BeginInvoke(new Action(() => BuildTabs()));
             NameBox.DropDownOpened += (s, e) => NameBox.ItemsSource = _book.Wb.DefinedNames.Select(n => n.Name).Concat(WS.DefinedNames.Select(n => n.Name)).Distinct().OrderBy(n => n).ToList();
             NameBox.SelectionChanged += (s, e) => { if (NameBox.SelectedItem is string n && NameBox.IsDropDownOpen) GoToName(n); };
             _book.Undo.StackChanged += UpdateUndoButtons;
@@ -130,6 +132,7 @@ namespace ValcoSpreadsheets
             index = Math.Clamp(index, 1, _book.Wb.Worksheets.Count);
             G.Attach(_book, index);
             _book.ActiveSheetForExport = WS;
+            RefreshViewMode();
             BuildTabs();
             _zoomSync = true;
             ZoomSlider.Value = Math.Round(G.Zoom * 100);
@@ -184,6 +187,7 @@ namespace ValcoSpreadsheets
                 _syncing = false;
             }
             SyncRibbon();
+            SyncPivotUi();
             UpdateStats();
         }
 
@@ -508,6 +512,7 @@ namespace ValcoSpreadsheets
             bool heights = false;
             try
             {
+                if (BlockedByPivotOrTable(region)) return;
                 if (!ValidateInput(ac, text)) return;
                 _book.Undo.Do(label, SheetIdx, region, () =>
                 {
@@ -624,6 +629,10 @@ namespace ValcoSpreadsheets
         /// <summary>Called after any change: redraws and refreshes the window.</summary>
         void AfterChange(bool rowsChanged = false, bool structure = false)
         {
+            AutoRecalcDataTables();
+            ClearTracesAfterEdit();
+            RefreshWatches();
+            RefreshViewMode();
             if (structure || rowsChanged) G.Relayout(); else G.Redraw();
             UpdateTitle();
             QueueSync();
@@ -637,6 +646,8 @@ namespace ValcoSpreadsheets
             bool ctrl = mods.HasFlag(ModifierKeys.Control), shift = mods.HasFlag(ModifierKeys.Shift), alt = mods.HasFlag(ModifierKeys.Alt);
             bool inGrid = G.IsKeyboardFocused;
             bool inText = Keyboard.FocusedElement is TextBox || Keyboard.FocusedElement is ComboBox || (Keyboard.FocusedElement is DependencyObject fe && UI.FindAncestor<ComboBox>(fe) != null);
+
+            if (key == Key.Escape && G.DrawTool != null) { G.CancelDraw(); StatusMsg.Text = ""; e.Handled = true; return; }
 
             // shortcuts that work anywhere
             if (ctrl && !alt)
@@ -660,6 +671,7 @@ namespace ValcoSpreadsheets
             if (key == Key.F12 && !ctrl) { Cmd(() => SaveAs()); e.Handled = true; return; }
             if (key == Key.F11 && shift) { Cmd(() => InsertSheet(SheetIdx)); e.Handled = true; return; }
             if (key == Key.F9) { Cmd(CalculateNow); e.Handled = true; return; }
+            if (key == Key.F5 && alt && !shift) { Cmd(() => { if (ctrl) RefreshAllData(); else if (ActivePivot is PivotInfo p) RefreshPivots(new[] { p }); }); e.Handled = true; return; }
             if (key == Key.F7 && !G.IsEditing) { Cmd(SpellCheckSheet); e.Handled = true; return; }
             if (key == Key.F1 && !ctrl) { ShowAbout(); e.Handled = true; return; }
             if (key == Key.F3 && shift && !G.IsEditing) { InsertFunction_Click(null, null); e.Handled = true; return; }
@@ -1124,6 +1136,7 @@ namespace ValcoSpreadsheets
             ZoomText.Text = Math.Round(z * 100) + "%";
             G.Relayout();
             if (G.IsEditing) G.PositionEditor();
+            if (_viewMode == SheetViewMode.PageLayout) _pageLayout?.QueueRebuild();
         }
 
         void ZoomSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
