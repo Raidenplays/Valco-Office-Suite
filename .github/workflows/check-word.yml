@@ -1,4 +1,4 @@
-# Builds Valco Office Word on branches and pull requests (no release).
+# Builds Valco Word on branches and pull requests (no release).
 name: Check Valco Word
 
 on:
