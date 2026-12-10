@@ -177,10 +177,37 @@ namespace ValcoSpreadsheets.Model
             return s;
         }
 
-        /// <summary>Writes a layout into ClosedXML's PivotTable definition.</summary>
-        public static void WriteSpec(IXLPivotTable pt, PivotSpec s, PivotSource src)
+        /// <summary>Why the last WriteSpec had to make the PivotTable again (for the self-test log).</summary>
+        public static string LastRebuild;
+
+        /// <summary>
+        /// Writes a layout into ClosedXML's PivotTable definition. If ClosedXML won't change the existing one,
+        /// the PivotTable is made again on the same cache with the new layout. Returns the PivotTable to use.
+        /// </summary>
+        public static IXLPivotTable WriteSpec(IXLPivotTable pt, PivotSpec s, PivotSource src)
         {
+            LastRebuild = null;
             try { pt.PivotCache.Refresh(); } catch { }
+            try { Fill(pt, s, src); return pt; }
+            catch (Exception ex)
+            {
+                LastRebuild = ex.GetType().Name + ": " + ex.Message;
+                var ws = pt.Worksheet;
+                string name = pt.Name;
+                var cell = pt.TargetCell;
+                var cache = pt.PivotCache;
+                ws.PivotTables.Delete(name);
+                var npt = ws.PivotTables.Add(name, cell, cache);
+                Fill(npt, s, src);
+                return npt;
+            }
+        }
+
+        static void Fill(IXLPivotTable pt, PivotSpec s, PivotSource src)
+        {
+            pt.ShowGrandTotalsRows = s.GrandCols;
+            pt.ShowGrandTotalsColumns = s.GrandRows;
+            pt.Subtotals = s.Subtotals ? XLPivotSubtotals.AtTop : XLPivotSubtotals.DoNotShow;
             pt.ReportFilters.Clear();
             pt.ColumnLabels.Clear();
             pt.RowLabels.Clear();
@@ -207,9 +234,6 @@ namespace ValcoSpreadsheets.Model
                 pv.SetSummaryFormula(ToSummary(v.Func));
                 if (v.ShowAs != PivotShowAs.Normal) pv.SetCalculation(ToCalc(v.ShowAs));
             }
-            pt.ShowGrandTotalsRows = s.GrandCols;
-            pt.ShowGrandTotalsColumns = s.GrandRows;
-            pt.Subtotals = s.Subtotals ? XLPivotSubtotals.AtTop : XLPivotSubtotals.DoNotShow;
         }
 
         public static IXLPivotTable Create(IXLWorksheet target, int row, int col, IXLRange source, string name)

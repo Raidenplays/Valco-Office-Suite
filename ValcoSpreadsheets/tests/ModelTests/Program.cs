@@ -27,6 +27,7 @@ static class Program
             ("pivot report filter", PivotFilter),
             ("pivot percent of total", PivotPercent),
             ("pivot in ClosedXML: save, read back", PivotRoundTrip),
+            ("pivot layout changed again and again", PivotRewrite),
             ("goal seek", GoalSeek),
             ("data table, column input", DataTableColumn),
             ("data table, two inputs", DataTable2D),
@@ -233,6 +234,39 @@ static class Program
             Eq(1, PivotSheet.All(wb3.Worksheet("Pivot")).Count(), "pivot after second save");
             File.Delete(path2);
         }
+        finally { try { File.Delete(path); } catch { } }
+    }
+
+    static void PivotRewrite()
+    {
+        var wb = Sales(out var data);
+        var target = wb.AddWorksheet("Pivot");
+        var pt = PivotSheet.Create(target, 3, 1, data.Range(1, 1, 7, 4), "PivotTable1");
+        var src = PivotSource.Read(data, new CellRect(1, 1, 7, 4));
+        var steps = new List<PivotSpec>();
+        var a = new PivotSpec(); a.Rows.Add("Region"); a.Values.Add(new PivotValueField { Source = "Sales", Func = PivotFunc.Sum, Name = "Sum of Sales" }); steps.Add(a);
+        var b = a.Clone(); b.Columns.Add("Product"); b.Filters.Add(new PivotFilterField { Source = "Year" }); b.Rows.Clear(); steps.Add(b);
+        var c = b.Clone(); c.GrandRows = false; c.GrandCols = false; steps.Add(c);
+        var d = c.Clone(); d.Filters[0].Selected = new List<string> { "2026" }; steps.Add(d);
+        var e = d.Clone(); e.Values.Add(new PivotValueField { Source = "Product", Func = PivotFunc.Count, Name = "Count of Product" }); steps.Add(e);
+        var f = new PivotSpec(); steps.Add(f);
+        int n = 0;
+        foreach (var s in steps)
+        {
+            n++;
+            pt = PivotSheet.WriteSpec(pt, s, src);
+            if (PivotSheet.LastRebuild != null) Console.WriteLine($"  step {n}: rebuilt ({PivotSheet.LastRebuild})");
+            var back = PivotSheet.ReadSpec(pt);
+            CollectionEq(s.Rows, back.Rows, $"step {n} rows");
+            CollectionEq(s.Columns, back.Columns, $"step {n} columns");
+            CollectionEq(s.Filters.Select(x => x.Source), back.Filters.Select(x => x.Source), $"step {n} filters");
+            CollectionEq(s.Filters.Select(x => x.Selected == null ? "*" : string.Join(",", x.Selected)), back.Filters.Select(x => x.Selected == null ? "*" : string.Join(",", x.Selected)), $"step {n} filter items");
+            CollectionEq(s.Values.Select(x => x.Name + "/" + x.Func), back.Values.Select(x => x.Name + "/" + x.Func), $"step {n} values");
+            Eq(s.GrandRows, back.GrandRows, $"step {n} grand rows");
+            Eq(s.GrandCols, back.GrandCols, $"step {n} grand columns");
+        }
+        var path = Path.Combine(Path.GetTempPath(), "valco-rewrite-" + Guid.NewGuid().ToString("N") + ".xlsx");
+        try { wb.SaveAs(path); using var wb2 = new XLWorkbook(path); Eq(1, PivotSheet.All(wb2.Worksheet("Pivot")).Count(), "saves after rewrites"); }
         finally { try { File.Delete(path); } catch { } }
     }
 

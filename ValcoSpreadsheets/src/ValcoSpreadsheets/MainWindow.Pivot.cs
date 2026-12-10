@@ -92,6 +92,7 @@ namespace ValcoSpreadsheets
         }
 
         bool _fieldListStale;
+        string _pivotNote; // what happened to ClosedXML's definition on the last update (self-test log)
 
         void BindFieldList(PivotInfo p)
         {
@@ -257,8 +258,13 @@ namespace ValcoSpreadsheets
             var ws = _book.Wb.Worksheet(info.Sheet);
             if (pt.TargetCell.Address.RowNumber != plan.Row || pt.TargetCell.Address.ColumnNumber != plan.Col)
                 try { pt.TargetCell = ws.Cell(plan.Row, plan.Col); } catch { }
-            try { PivotSheet.WriteSpec(pt, plan.Spec, plan.Source); }
-            catch (Exception ex) { Dispatcher.BeginInvoke(new Action(() => StatusMsg.Text = "PivotTable definition not updated: " + ex.Message)); }
+            _pivotNote = null;
+            try { pt = PivotSheet.WriteSpec(pt, plan.Spec, plan.Source); _pivotNote = PivotSheet.LastRebuild; }
+            catch (Exception ex)
+            {
+                _pivotNote = "not updated: " + ex.Message;
+                Dispatcher.BeginInvoke(new Action(() => StatusMsg.Text = "PivotTable definition not updated: " + ex.Message));
+            }
             if (plan.Placeholder)
             {
                 ws.Range(info.Area.R1, info.Area.C1, info.Area.R2, info.Area.C2).Clear(XLClearOptions.Contents | XLClearOptions.NormalFormats);
