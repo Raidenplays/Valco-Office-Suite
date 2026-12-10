@@ -235,6 +235,7 @@ namespace ValcoSpreadsheets.Model
                         // ClosedXML picks the package type from the extension, so save under a matching temporary name
                         var ext = fmt switch { BookFormat.Xlsm => ".xlsm", BookFormat.Xltx => ".xltx", BookFormat.Xltm => ".xltm", _ => ".xlsx" };
                         var t2 = tmp + ext;
+                        FilterFix.Prune(Wb);
                         Wb.SaveAs(t2, new SaveOptions { EvaluateFormulasBeforeSaving = false, ValidatePackage = false });
                         if (File.Exists(tmp)) File.Delete(tmp);
                         File.Move(t2, tmp);

@@ -1207,6 +1207,7 @@ namespace ValcoSpreadsheets
                 Directory.CreateDirectory(Settings.AutoRecoverDir);
                 _recoverPath ??= Path.Combine(Settings.AutoRecoverDir, Guid.NewGuid().ToString("N").Substring(0, 8) + " - " + Delimited.SafeSheetName(Path.GetFileNameWithoutExtension(_book.DisplayName)) + ".xlsx");
                 using var ms = new MemoryStream();
+                FilterFix.Prune(_book.Wb);
                 _book.Wb.SaveAs(ms, new SaveOptions { EvaluateFormulasBeforeSaving = false, ValidatePackage = false });
                 File.WriteAllBytes(_recoverPath, ms.ToArray());
             }

@@ -213,6 +213,7 @@ namespace ValcoSpreadsheets.Model
         byte[] Snapshot()
         {
             var ms = new MemoryStream();
+            FilterFix.Prune(_book.Wb);
             _book.Wb.SaveAs(ms, new SaveOptions { EvaluateFormulasBeforeSaving = false, ValidatePackage = false });
             // a PivotTable that was made again must not come back twice
             if (_book.Extras.Pivots.Count > 0) try { ms.Position = 0; ExtrasIO.CleanPivotParts(ms, _book.Wb); } catch { }
