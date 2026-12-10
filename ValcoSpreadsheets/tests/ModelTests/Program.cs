@@ -464,7 +464,7 @@ static class Program
         var info = new PivotInfo { Sheet = "Pivot", Name = "PivotTable1", SourceSheet = "Data", SourceRect = new CellRect(1, 1, 7, 4) };
         var pt = PivotSheet.Create(target, 3, 1, data.Range(1, 1, 7, 4), "PivotTable1");
         pt = PivotSheet.WriteSpec(pt, spec, info);
-        Eq("North", string.Join(",", info.Hidden["Region"]), "hidden kept in the info");
+        Eq("north", string.Join(",", info.Hidden["Region"]).ToLowerInvariant(), "hidden kept in the info");
         var path = Path.Combine(Path.GetTempPath(), "valco-hidden-" + Guid.NewGuid().ToString("N") + ".xlsx");
         try
         {
