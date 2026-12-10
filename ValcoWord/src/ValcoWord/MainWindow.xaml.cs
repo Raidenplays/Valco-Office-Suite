@@ -141,6 +141,7 @@ namespace ValcoWord
             RemoveImageAdorner();
             Editor.Document = fd;
             _page = page ?? Settings.Current.Page.Clone();
+            FitPicturesToPage(fd);
             _path = path;
             _docTitle = title; _author = author;
             _displayName = null;
@@ -766,7 +767,7 @@ namespace ValcoWord
             RemoveImageAdorner();
             var layer = AdornerLayer.GetAdornerLayer(img);
             if (layer == null) return;
-            _imgAdorner = new ImageResizeAdorner(img);
+            _imgAdorner = new ImageResizeAdorner(img, () => MaxPictureWidth(img));
             _imgAdorner.Resized += () => { MarkDirty(); ScheduleLayout(); };
             layer.Add(_imgAdorner);
             _selectedImage = img;
@@ -799,6 +800,7 @@ namespace ValcoWord
             var d = new PictureSizeDialog(this, w, h, src?.Width ?? w, src?.Height ?? h);
             if (d.ShowDialog() != true) return;
             img.Width = d.W; img.Height = d.H;
+            FitPictureToPage(img);
             MarkDirty(); ScheduleLayout();
         }
 
@@ -1381,6 +1383,7 @@ namespace ValcoWord
             if (!Editor.Selection.IsEmpty) Editor.Selection.Text = "";
             var pos = Editor.CaretPosition.GetInsertionPosition(LogicalDirection.Forward);
             var c = new InlineUIContainer(img, pos);
+            FitPictureToPage(img);
             Editor.EndChange();
             Editor.CaretPosition = c.ElementEnd;
             MarkDirty(); ScheduleLayout(); Editor.Focus();
@@ -1780,7 +1783,7 @@ namespace ValcoWord
                     {
                         double w = bs.Width, h = bs.Height;
                         if (w > _page.BodyWidthPx) { h = h * _page.BodyWidthPx / w; w = _page.BodyWidthPx; }
-                        img.Width = w; img.Height = h; MarkDirty(); ScheduleLayout();
+                        img.Width = w; img.Height = h; FitPictureToPage(img); MarkDirty(); ScheduleLayout();
                     }
                 }));
                 menu.Items.Add(Item("Save Picture _As...", (o, a) => SavePicture(img)));

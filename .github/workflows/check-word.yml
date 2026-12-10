@@ -1,0 +1,29 @@
+# Builds Valco Office Word on branches and pull requests (no release).
+name: Check Valco Word
+
+on:
+  push:
+    branches-ignore: [main]
+    paths:
+      - 'ValcoWord/**'
+      - 'ValcoCommon/**'
+      - '.github/workflows/check-word.yml'
+  pull_request:
+    paths:
+      - 'ValcoWord/**'
+      - '.github/workflows/check-word.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Build Valco Word
+        run: dotnet build ValcoWord/src/ValcoWord/ValcoWord.csproj -c Release
