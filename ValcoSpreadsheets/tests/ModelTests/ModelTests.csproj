@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Checks the WPF-free workbook model (PivotTables, What-If, saving extras) without the app: dotnet run -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <NoWarn>$(NoWarn);CS1998;CS0168;CS0219;CS8632</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="ClosedXML" Version="0.105.0" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="..\..\src\ValcoSpreadsheets\Model\CellRect.cs" Link="Model\CellRect.cs" />
+    <Compile Include="..\..\src\ValcoSpreadsheets\Model\Pivot.cs" Link="Model\Pivot.cs" />
+    <Compile Include="..\..\src\ValcoSpreadsheets\Model\PivotSheet.cs" Link="Model\PivotSheet.cs" />
+    <Compile Include="..\..\src\ValcoSpreadsheets\Model\WhatIf.cs" Link="Model\WhatIf.cs" />
+    <Compile Include="..\..\src\ValcoSpreadsheets\Model\BookExtras.cs" Link="Model\BookExtras.cs" />
+  </ItemGroup>
+</Project>

@@ -81,6 +81,16 @@ G('IconVMiddle', P(None, 'P_Bar', 'M7,8.5 H17 M7,12 H17 M9,15.5 H15'))
 G('IconVBottom', P(None, 'P_Tbl', 'M3,21 H21'), P(None, 'P_Bar', 'M7,10 H17 M7,13.5 H17 M9,17 H15'))
 G('IconSpecialPaste', R('B_Clip', 'P_ClipB', 3, 4, 15, 18, 1.5), R('B_Grey', 'P_Grey', 7, 2, 7, 4, 1), grid(10, 10, 11, 12, 2, 2, False))
 
+# PivotTables and What-If Analysis
+G('IconPivotTable', grid(2.5, 3.5, 19, 17, 4, 3, True), R('B_TblHead', None, 3, 4, 6, 16), P('B_Green', 'P_Green', 'M14,9 C18,9 19.5,11 19.5,14.5 H21.5 L18.5,18.5 L15.5,14.5 H17.5 C17.5,12.5 16.5,11 14,11 Z'))
+G('IconFieldList', R('#FFFFFFFF', 'P_Tbl', 3, 2.5, 18, 19), R('B_TblHead', None, 3.5, 3, 17, 3.5), R('#FFFFFFFF', 'P_GreyThin', 5, 9, 3, 3), R('#FFFFFFFF', 'P_GreyThin', 5, 14, 3, 3), P(None, 'P_Check', 'M5.4,10.6 L6.4,11.6 L8.4,8.6'), P(None, 'P_Text', 'M10,10.5 H18 M10,15.5 H17'))
+G('IconWhatIf', grid(2, 6, 14, 15, 3, 2, False), E('B_Gold', 'P_Gold', 17.5, 7, 5.5), P('#FF6B4A00', None, 'M15.6,5.6 C15.6,4 16.4,3.2 17.6,3.2 C18.9,3.2 19.6,4 19.6,5 C19.6,6.6 18,6.7 18,8.4 H17 C17,6.2 18.5,6 18.5,5 C18.5,4.5 18.2,4.2 17.6,4.2 C17,4.2 16.7,4.6 16.7,5.6 Z M17,9.2 H18 V10.3 H17 Z'))
+G('IconFieldSettings', grid(2.5, 3.5, 15, 15, 3, 2, True), E('B_Grey', 'P_Grey', 17.5, 17, 4.8), E('#FFFFFFFF', 'P_Grey', 17.5, 17, 1.8))
+G('IconChangeSource', grid(2.5, 2.5, 13, 13, 3, 3, True), R('#FFFFFFFF', 'P_Dash', 9, 9, 13, 12.5), P('B_Arrow', 'P_Arrow', 'M10,18 H15 V15.5 L19.5,19 L15,22.5 V20 H10 Z'))
+G('IconMovePivot', grid(2.5, 2.5, 12, 12, 3, 3, True), P('B_Arrow', 'P_Arrow', 'M12,14 L16,14 L16,11.5 L21.5,16.5 L16,21.5 L16,19 L12,19 Z'))
+G('IconSubtotals', grid(2.5, 2.5, 19, 19, 5, 2, False), R('#FFDCE6F2', None, 3, 10.2, 18, 3.4), R('#FFDCE6F2', None, 3, 17.8, 18, 3.4), P('#FF2B5797', None, 'M15,11 H19 V11.8 H16.2 L17.6,13 L16.2,14.2 H19 V15 H15 V14.4 L16.6,13 L15,11.6 Z'))
+G('IconGrandTotals', grid(2.5, 2.5, 19, 19, 4, 4, False), R('B_TblHead', None, 3, 17, 18, 4.3), R('B_TblHead', None, 17, 3, 4.3, 18))
+
 xaml = ('<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"\n'
         '                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">\n' + BRUSHES + extra + '\n'.join(out) + '\n</ResourceDictionary>\n')
 open(os.path.join(HERE, '..', 'src', 'ValcoSpreadsheets', 'Themes', 'SheetIcons.xaml'), 'w').write(xaml)

@@ -1,0 +1,33 @@
+# Builds Valco Spreadsheets and runs its model tests on branches and pull requests (no release).
+name: Check Valco Spreadsheets
+
+on:
+  push:
+    branches-ignore: [main]
+    paths:
+      - 'ValcoSpreadsheets/**'
+      - 'ValcoCommon/**'
+      - '.github/workflows/check-spreadsheets.yml'
+  pull_request:
+    paths:
+      - 'ValcoSpreadsheets/**'
+      - 'ValcoCommon/**'
+      - '.github/workflows/check-spreadsheets.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Model tests
+        run: dotnet run --project ValcoSpreadsheets/tests/ModelTests/ModelTests.csproj -c Release
+      - name: Build app
+        if: success() || failure()
+        run: dotnet build ValcoSpreadsheets/src/ValcoSpreadsheets/ValcoSpreadsheets.csproj -c Release

@@ -28,6 +28,10 @@ namespace ValcoSpreadsheets.Model
         /// <summary>Parts of the original file that ClosedXML drops on save (charts, pivot tables...).</summary>
         public List<string> UnkeptParts { get; } = new List<string>();
         public readonly UndoStack Undo;
+        /// <summary>PivotTable sources/areas and data tables: follow undo/redo with the workbook.</summary>
+        public BookExtras Extras { get; set; } = new BookExtras();
+        /// <summary>Scenario Manager scenarios (like Excel, adding or deleting one isn't undone).</summary>
+        public List<ScenarioDef> Scenarios { get; } = new List<ScenarioDef>();
         public event Action Changed;
 
         static int _untitled;
@@ -106,6 +110,8 @@ namespace ValcoSpreadsheets.Model
                     break;
                 default:
                     ReadExtras(path);
+                    ExtrasIO.ReadResult extras = null;
+                    try { extras = ExtrasIO.Read(path); } catch { }
                     var charts = ChartIO.Read(path, out bool allKept);
                     ChartStore.Set(this, charts);
                     if (allKept) UnkeptParts.Remove("charts");
@@ -116,6 +122,7 @@ namespace ValcoSpreadsheets.Model
                         ms.Position = 0;
                         wb = new XLWorkbook(ms);
                     }
+                    ApplyExtras(wb, extras);
                     break;
             }
             Wb = wb;
@@ -126,6 +133,29 @@ namespace ValcoSpreadsheets.Model
             // a template opens as a new workbook based on it, like Excel
             if (IsTemplate) { FilePath = null; Title = Title + "1"; }
             Dirty = false;
+        }
+
+        /// <summary>PivotTable locations, data tables and scenarios read from the file.</summary>
+        void ApplyExtras(XLWorkbook wb, ExtrasIO.ReadResult x)
+        {
+            Extras = new BookExtras();
+            Scenarios.Clear();
+            if (x == null) return;
+            Extras.Pivots.AddRange(x.Pivots);
+            Extras.DataTables.AddRange(x.DataTables);
+            Scenarios.AddRange(x.Scenarios);
+            // ClosedXML keeps PivotTables it could read: only warn when some didn't come through
+            int loaded = 0;
+            try { loaded = wb.Worksheets.Sum(w => PivotSheet.All(w).Count()); } catch { }
+            if (x.PivotParts > 0 && loaded >= x.PivotParts) UnkeptParts.Remove("PivotTables");
+            // data table results become plain values (they're recalculated by Valco, and written back as a data table on save)
+            foreach (var kv in x.TableValues)
+            {
+                var ws = wb.Worksheets.FirstOrDefault(w => w.Name == kv.Key);
+                if (ws == null) continue;
+                foreach (var cell in kv.Value)
+                    try { ws.Cell(cell.Key.Item1, cell.Key.Item2).Value = cell.Value; } catch { }
+            }
         }
 
         /// <summary>Charts anchored by their bottom-right cell get their pixel size from the real column widths and row heights.</summary>
@@ -192,6 +222,8 @@ namespace ValcoSpreadsheets.Model
                         File.Move(t2, tmp);
                         var charts = ChartStore.For(this).Where(c => Wb.Worksheets.Any(w => w.Name == c.Sheet)).ToList();
                         ChartIO.Write(tmp, charts, Wb);
+                        var sheets = new HashSet<string>(Wb.Worksheets.Select(w => w.Name), StringComparer.OrdinalIgnoreCase);
+                        ExtrasIO.Write(tmp, Extras.DataTables.Where(d => sheets.Contains(d.Sheet)), Scenarios.Where(sc => sheets.Contains(sc.Sheet)));
                         if ((fmt == BookFormat.Xlsm || fmt == BookFormat.Xltm) && VbaProject != null) Macros.Inject(tmp, VbaProject, fmt == BookFormat.Xltm);
                         break;
                 }

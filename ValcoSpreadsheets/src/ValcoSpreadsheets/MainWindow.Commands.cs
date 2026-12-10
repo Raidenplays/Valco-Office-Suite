@@ -746,6 +746,7 @@ namespace ValcoSpreadsheets
         {
             var s = G.ActiveRect;
             var m = new ContextMenu();
+            AddPivotMenuItems(m);
             m.Items.Add(RB.MI("Cut", () => CopySelection(true), "IconCut", "Ctrl+X"));
             m.Items.Add(RB.MI("Copy", () => CopySelection(false), "IconCopy", "Ctrl+C"));
             m.Items.Add(RB.MI("Paste", Paste, "IconPaste", "Ctrl+V"));
@@ -866,6 +867,7 @@ namespace ValcoSpreadsheets
         void CalculateNow()
         {
             try { _book.Wb.RecalculateAllFormulas(); } catch { }
+            RecalcDataTables(all: true);
             G.Redraw();
             QueueSync();
         }

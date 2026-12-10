@@ -210,6 +210,8 @@ namespace ValcoSpreadsheets
             // ---------------- Insert ----------------
             var insert = new RibbonTab("Insert")
                 .Add(RB.Group("Tables", null,
+                    RB.Split("IconPivotTable", "PivotTable", () => Cmd(InsertPivotTable), () => RB.Menu(
+                        RB.MI("PivotTable", () => Cmd(InsertPivotTable), "IconPivotTable")), "Summarize data using a PivotTable.", true),
                     RB.Large("IconTable", "Table", () => FormatAsTable("TableStyleMedium2"), "Create a table to manage and analyze related data. (Ctrl+T)")))
                 .Add(RB.Group("Illustrations", null,
                     RB.Large("IconPicture", "Picture", InsertPicture, "Insert a picture from a file.")))
@@ -309,7 +311,7 @@ namespace ValcoSpreadsheets
                 .Add(RB.Group("Get External Data", null,
                     RB.Large("IconOpen", "From\nText", ImportText, "Import data from a text or CSV file into this sheet.")))
                 .Add(RB.Group("Connections", null,
-                    RB.Large("IconRefresh", "Refresh\nAll", CalculateNow, "Recalculate every formula in the workbook.")))
+                    RB.Large("IconRefresh", "Refresh\nAll", () => Cmd(RefreshAllData), "Refresh every PivotTable and data table, and recalculate every formula in the workbook.")))
                 .Add(RB.Group("Sort & Filter", null,
                     RB.Stack(RB.Small("IconSortAZ", null, () => SortQuick(false), "Sort A to Z"), RB.Small("IconSortZA", null, () => SortQuick(true), "Sort Z to A")),
                     RB.Large("IconSort", "Sort", SortDialogShow, "Launch the Sort dialog box to sort data based on several criteria at once."),
@@ -318,7 +320,11 @@ namespace ValcoSpreadsheets
                 .Add(RB.Group("Data Tools", null,
                     RB.Large("IconTextToColumns", "Text to\nColumns", TextToColumns, "Separate the contents of one cell into separate columns."),
                     RB.Large("IconRemoveDup", "Remove\nDuplicates", RemoveDuplicates, "Delete duplicate rows from a sheet."),
-                    RB.Large("IconValidation", "Data\nValidation", DataValidationDialog, "Prevent invalid data from being entered into a cell.")))
+                    RB.Large("IconValidation", "Data\nValidation", DataValidationDialog, "Prevent invalid data from being entered into a cell."),
+                    RB.Large("IconWhatIf", "What-If\nAnalysis", null, "Try out various values for the formulas in the sheet.", () => RB.Menu(
+                        RB.MI("Scenario Manager...", () => Cmd(ScenarioManager)),
+                        RB.MI("Goal Seek...", () => Cmd(GoalSeekDialogShow)),
+                        RB.MI("Data Table...", () => Cmd(DataTableDialogShow))))))
                 .Add(RB.Group("Outline", null,
                     RB.Large("IconGroup", "Group", GroupRows, "Tie a range of cells together so that they can be collapsed or expanded."),
                     RB.Large("IconGroup", "Ungroup", UngroupRows, "Ungroup a range of cells that were previously grouped."),
@@ -363,6 +369,7 @@ namespace ValcoSpreadsheets
                     RB.Large("IconMacro", "Macros", ShowMacros, "View the macros in this workbook.")));
 
             foreach (var t in new[] { home, insert, layout, formulas, data, review, view }) Ribbon.AddTab(t);
+            BuildPivotTabs();
             if (Settings.Current.RibbonMinimized) Ribbon.ToggleMinimize();
 
             _title = new ValcoTitleBar(this, ShowValcoMenu, "Click here to open, save or print, and to see everything else you can do with your workbook.")

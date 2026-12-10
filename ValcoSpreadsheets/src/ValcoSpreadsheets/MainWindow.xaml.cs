@@ -184,6 +184,7 @@ namespace ValcoSpreadsheets
                 _syncing = false;
             }
             SyncRibbon();
+            SyncPivotUi();
             UpdateStats();
         }
 
@@ -508,6 +509,7 @@ namespace ValcoSpreadsheets
             bool heights = false;
             try
             {
+                if (BlockedByPivotOrTable(region)) return;
                 if (!ValidateInput(ac, text)) return;
                 _book.Undo.Do(label, SheetIdx, region, () =>
                 {
@@ -624,6 +626,7 @@ namespace ValcoSpreadsheets
         /// <summary>Called after any change: redraws and refreshes the window.</summary>
         void AfterChange(bool rowsChanged = false, bool structure = false)
         {
+            AutoRecalcDataTables();
             if (structure || rowsChanged) G.Relayout(); else G.Redraw();
             UpdateTitle();
             QueueSync();
@@ -660,6 +663,7 @@ namespace ValcoSpreadsheets
             if (key == Key.F12 && !ctrl) { Cmd(() => SaveAs()); e.Handled = true; return; }
             if (key == Key.F11 && shift) { Cmd(() => InsertSheet(SheetIdx)); e.Handled = true; return; }
             if (key == Key.F9) { Cmd(CalculateNow); e.Handled = true; return; }
+            if (key == Key.F5 && alt && !shift) { Cmd(() => { if (ctrl) RefreshAllData(); else if (ActivePivot is PivotInfo p) RefreshPivots(new[] { p }); }); e.Handled = true; return; }
             if (key == Key.F7 && !G.IsEditing) { Cmd(SpellCheckSheet); e.Handled = true; return; }
             if (key == Key.F1 && !ctrl) { ShowAbout(); e.Handled = true; return; }
             if (key == Key.F3 && shift && !G.IsEditing) { InsertFunction_Click(null, null); e.Handled = true; return; }

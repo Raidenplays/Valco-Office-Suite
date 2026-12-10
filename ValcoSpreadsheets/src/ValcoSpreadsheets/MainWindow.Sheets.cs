@@ -168,7 +168,8 @@ namespace ValcoSpreadsheets
                 return;
             }
             var old = ws.Name;
-            Change("Rename Sheet", () => ws.Name = name, structure: true);
+            Change("Rename Sheet", () => { ws.Name = name; _book.Extras.RenameSheet(old, name); }, structure: true);
+            foreach (var sc in _book.Scenarios) if (string.Equals(sc.Sheet, old, StringComparison.OrdinalIgnoreCase)) sc.Sheet = name;
             G.RenameView(old, name);
             BuildTabs();
         }
