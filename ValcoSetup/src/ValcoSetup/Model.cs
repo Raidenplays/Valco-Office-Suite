@@ -65,6 +65,8 @@ namespace ValcoSetup
         public string Engine { get; set; }
         /// <summary>What changed since the previous release, shown by Valco Office Update.</summary>
         public List<string> Changes { get; set; }
+        /// <summary>The release tag the program's file can be downloaded from when it isn't in the local installation source.</summary>
+        public string Release { get; set; }
     }
 
     /// <summary>A registry value written for an app. {EXE}, {DIR} and {NAME} are expanded. Owned keys are deleted on removal; otherwise only the value is.</summary>

@@ -95,6 +95,8 @@ namespace ValcoSetup
         string _latest, _tag;
         SuiteManifest _manifest;
         CancellationTokenSource _cts;
+        /// <summary>New programs (not installed and never offered before) the user chose to add with this update.</summary>
+        readonly HashSet<string> _addNew = new(StringComparer.OrdinalIgnoreCase);
 
         public UpdateWindow()
         {
@@ -161,7 +163,7 @@ namespace ValcoSetup
             {
                 (_latest, _tag) = await UpdateFeed.LatestAsync(_cts.Token);
                 _manifest = null;
-                if (_tag != null && UpdateFeed.IsNewer(_latest))
+                if (_tag != null)
                 {
                     try { _manifest = await UpdateFeed.ManifestAsync(_tag, _cts.Token); } catch (OperationCanceledException) { throw; } catch { }
                 }
@@ -185,6 +187,18 @@ namespace ValcoSetup
             _buttons.Children.Clear();
             var sp = new StackPanel();
             var lastCheck = DateTime.Now;
+            var fresh = NewPrograms();
+            if (!UpdateFeed.IsNewer(_latest) && fresh.Count > 0)
+            {
+                sp.Children.Add(Status(WarnShield, new SolidColorBrush(Color.FromRgb(0xE8, 0xA0, 0x10)), "New Valco Office programs are available",
+                    "Your programs are up to date, and Valco Office has new programs you can add. Choose the ones you want and click Install."));
+                sp.Children.Add(NewProgramsList(fresh));
+                sp.Children.Add(Footer(lastCheck));
+                _body.Child = new ScrollViewer { Content = sp, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+                Btn("_Install", async () => { if (_addNew.Count > 0) await DownloadAndApply(); }, true);
+                Btn("Close", Close);
+                return;
+            }
             if (!UpdateFeed.IsNewer(_latest))
             {
                 sp.Children.Add(Status(OkShield, new SolidColorBrush(Color.FromRgb(0x3C, 0xA8, 0x3C)), "Valco Office is up to date", $"You have Valco Office {UpdateFeed.InstalledVersion}, the latest version."));
@@ -211,6 +225,7 @@ namespace ValcoSetup
                         : $"Valco Office {_latest} is ready to download ({Math.Max(1, size / 1048576.0):N0} MB). You have version {UpdateFeed.InstalledVersion}. Only the programs below are downloaded; everything else stays as it is."));
                 sp.Children.Add(updates == null ? InstalledList() : UpdatesList(updates));
             }
+            if (fresh.Count > 0) sp.Children.Add(NewProgramsList(fresh));
             sp.Children.Add(Footer(lastCheck));
             _body.Child = new ScrollViewer { Content = sp, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
             Btn("_Install updates", async () => await DownloadAndApply(), true);
@@ -223,6 +238,36 @@ namespace ValcoSetup
             if (_manifest == null || _manifest.Apps.Count == 0) return null;
             var installed = Engine.InstalledApps();
             return _manifest.Apps.Where(a => installed.TryGetValue(a.Id, out var v) && Ver.Newer(a.Version, v)).ToList();
+        }
+
+        /// <summary>Programs in the latest release that this computer has never had (Valco Spreadsheets, for example).</summary>
+        List<AppEntry> NewPrograms()
+        {
+            if (_manifest == null) return new List<AppEntry>();
+            var installed = Engine.InstalledApps();
+            var known = (Engine.InstalledManifest()?.Apps ?? new List<AppEntry>()).Select(a => a.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            return _manifest.Apps.Where(a => !installed.ContainsKey(a.Id) && !known.Contains(a.Id)).ToList();
+        }
+
+        UIElement NewProgramsList(List<AppEntry> fresh)
+        {
+            var sp = new StackPanel { Margin = new Thickness(0, 10, 0, 0) };
+            sp.Children.Add(new TextBlock { Text = "New programs", FontWeight = FontWeights.SemiBold, Foreground = SetupWindow.HeadingBrush, Margin = new Thickness(0, 0, 0, 4) });
+            foreach (var a in fresh)
+            {
+                var app = a;
+                _addNew.Add(app.Id);
+                var cb = new CheckBox { IsChecked = true, Margin = new Thickness(0, 4, 0, 0) };
+                var t = new TextBlock { TextWrapping = TextWrapping.Wrap, Foreground = SetupWindow.TextBrush };
+                t.Inlines.Add(new System.Windows.Documents.Run(app.Name) { FontWeight = FontWeights.SemiBold });
+                t.Inlines.Add(new System.Windows.Documents.Run($"   ({Math.Max(0.1, app.DownloadSize / 1048576.0):N0} MB)") { Foreground = SetupWindow.DimBrush });
+                t.Inlines.Add(new LineBreak());
+                t.Inlines.Add(new System.Windows.Documents.Run(app.Description ?? ""));
+                cb.Content = t;
+                cb.Click += (s, e) => { if (cb.IsChecked == true) _addNew.Add(app.Id); else _addNew.Remove(app.Id); };
+                sp.Children.Add(cb);
+            }
+            return sp;
         }
 
         /// <summary>Each program that will be updated: old and new version, download size and what changed.</summary>
@@ -308,8 +353,8 @@ namespace ValcoSetup
                 // only the programs that are installed (and older) are updated; the apply step keeps everything else as it is
                 var m = SuiteManifest.Load(Path.Combine(payload, "valco-office.json"));
                 var installed = Engine.InstalledApps();
-                m.Apps.RemoveAll(a => !installed.TryGetValue(a.Id, out var v) || !Ver.Newer(a.Version, v));
-                File.WriteAllText(Path.Combine(payload, "valco-office.json"), m.ToJson());
+                File.WriteAllLines(Path.Combine(payload, "install.txt"),
+                    m.Apps.Where(a => _addNew.Contains(a.Id) || (installed.TryGetValue(a.Id, out var v) && Ver.Newer(a.Version, v))).Select(a => a.Id));
                 var runner = Path.Combine(dir, "setup.exe");
                 Package.CopyExe(exe, runner);
                 try { File.Delete(exe); } catch { }
@@ -337,9 +382,10 @@ namespace ValcoSetup
         {
             var m = _manifest ?? await UpdateFeed.ManifestAsync(_tag, _cts.Token);
             if (m == null || m.Apps.Count == 0) return false;
-            m = SuiteManifest.Parse(m.ToJson()); // a copy: the list below is trimmed to what's needed
+            var full = SuiteManifest.Parse(m.ToJson()); // every program's details, so new programs can be added later too
+            m = SuiteManifest.Parse(m.ToJson());        // a copy: the list below is trimmed to what's needed
             var installed = Engine.InstalledApps();
-            m.Apps.RemoveAll(a => !installed.TryGetValue(a.Id, out var v) || !Ver.Newer(a.Version, v));
+            m.Apps.RemoveAll(a => !_addNew.Contains(a.Id) && (!installed.TryGetValue(a.Id, out var v) || !Ver.Newer(a.Version, v)));
             var payload = Path.Combine(dir, "payload");
             Directory.CreateDirectory(payload);
             var runner = Path.Combine(dir, "setup.exe");
@@ -373,7 +419,8 @@ namespace ValcoSetup
                     throw new Exception($"{j.Name} was damaged while downloading. Try again.");
                 before += j.Size > 0 ? j.Size : new FileInfo(j.Dest).Length;
             }
-            File.WriteAllText(Path.Combine(payload, "valco-office.json"), m.ToJson());
+            File.WriteAllText(Path.Combine(payload, "valco-office.json"), full.ToJson());
+            File.WriteAllLines(Path.Combine(payload, "install.txt"), m.Apps.Select(a => a.Id));
             line.Text = m.Apps.Count > 0 ? $"Installing updates for {names}..." : "Installing updates...";
             Process.Start(new ProcessStartInfo(runner, $"/applyupdates \"{payload}\"") { UseShellExecute = true, Verb = "runas" });
             return true;
@@ -415,10 +462,15 @@ namespace ValcoSetup
                     eng.Progress = (p, t) => Dispatcher.Invoke(() => { bar.Value = p; status.Text = t; });
                     eng.AskCloseApps = names => Dispatcher.Invoke(() => VistaDialog.Show(this, "Close these programs so they can be updated:\n\n" + string.Join("\n", names.Select(n => "   •  " + n)) + "\n\nClick Yes after closing them, or No to close them now (unsaved changes will be lost).",
                         "Valco Office Update", MessageBoxButton.YesNo, DlgIcon.Warning) == MessageBoxResult.Yes);
-                    var wanted = Engine.InstalledApps().Keys.Concat(m.Apps.Select(a => a.Id)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                    // install.txt lists what to install; the manifest describes every program (older updaters trimmed it instead)
+                    var listFile = Path.Combine(dir, "install.txt");
+                    var ids = File.Exists(listFile)
+                        ? File.ReadAllLines(listFile).Select(l => l.Trim()).Where(l => l.Length > 0).ToList()
+                        : m.Apps.Select(a => a.Id).ToList();
+                    var wanted = Engine.InstalledApps().Keys.Concat(ids).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
                     // the old setup.exe may still be closing; give it a moment so the new one can replace it
                     Thread.Sleep(1500);
-                    eng.Apply(wanted, false, m.Apps.Select(a => a.Id).ToList());
+                    eng.Apply(wanted, false, ids);
                     try { Directory.Delete(dir, true); } catch { }
                 }
                 catch (Exception ex) { error = ex.Message; }
