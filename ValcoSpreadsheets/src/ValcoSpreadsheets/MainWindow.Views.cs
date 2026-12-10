@@ -214,13 +214,14 @@ namespace ValcoSpreadsheets
             try { _grid = SheetPrinter.Paginate(ws, layout, _setup); }
             catch { return; }
             double zoom = _w.PageZoom;
-            int count = Math.Min(_grid.Pages.Count, 300);
+            int count = _grid.Pages.Count;
+            _images.Clear();
             for (int i = 0; i < count; i++)
             {
                 var map = _grid.Maps[i];
-                var drawing = SheetPrinter.DrawSinglePage(_w.PageBook, ws, layout, _setup, _grid, i);
-                drawing.Freeze();
-                var img = new Image { Source = new DrawingImage(drawing), Width = _setup.PageW, Height = _setup.PageH, Stretch = Stretch.Fill };
+                // pages are drawn when they scroll into view (RenderVisible), so any number of pages opens quickly
+                var img = new Image { Width = _setup.PageW, Height = _setup.PageH, Stretch = Stretch.Fill };
+                _images.Add(img);
                 var overlay = new Canvas { Width = _setup.PageW, Height = _setup.PageH, Background = Brushes.Transparent };
                 var page = new System.Windows.Controls.Grid { Width = _setup.PageW, Height = _setup.PageH, Margin = new Thickness(0, 0, 0, 18), LayoutTransform = new ScaleTransform(zoom, zoom) };
                 page.Children.Add(img);
@@ -250,10 +251,45 @@ namespace ValcoSpreadsheets
                 overlay.MouseLeftButtonDown += (s, e) => PageClick(idx, e);
                 _maps.Add((map, overlay));
             }
-            if (_grid.Pages.Count > count)
-                _pages.Children.Add(new TextBlock { Text = $"{_grid.Pages.Count - count} more pages are not shown.", Margin = new Thickness(0, 0, 0, 20), HorizontalAlignment = HorizontalAlignment.Center });
             ShowSelection();
+            Dispatcher.BeginInvoke(new Action(RenderVisible), System.Windows.Threading.DispatcherPriority.Loaded);
         }
+
+        readonly List<Image> _images = new();
+
+        protected override void OnScrollChanged(ScrollChangedEventArgs e)
+        {
+            base.OnScrollChanged(e);
+            RenderVisible();
+        }
+
+        /// <summary>Draws the pages within a screen of the viewport that are not drawn yet.</summary>
+        public void RenderVisible()
+        {
+            if (_grid == null || _images.Count == 0 || !IsVisible) return;
+            var ws = _w.PageSheet;
+            var layout = _w.PageLayoutMetrics;
+            double h = ActualHeight > 0 ? ActualHeight : 800;
+            for (int i = 0; i < _images.Count; i++)
+            {
+                var img = _images[i];
+                if (img.Source != null || img.ActualHeight <= 0) continue;
+                Point at;
+                try { at = img.TranslatePoint(new Point(0, 0), this); } catch { continue; }
+                double bottom = at.Y + img.ActualHeight * _w.PageZoom;
+                if (bottom < -h || at.Y > 2 * h) continue;
+                try
+                {
+                    var drawing = SheetPrinter.DrawSinglePage(_w.PageBook, ws, layout, _setup, _grid, i);
+                    drawing.Freeze();
+                    img.Source = new DrawingImage(drawing);
+                }
+                catch { }
+            }
+        }
+
+        /// <summary>For the self-test: how many pages exist and how many are drawn.</summary>
+        internal (int Pages, int Drawn) PageCounts => (_images.Count, _images.Count(i => i.Source != null));
 
         static readonly string[] Parts = { "Left", "Center", "Right" };
 

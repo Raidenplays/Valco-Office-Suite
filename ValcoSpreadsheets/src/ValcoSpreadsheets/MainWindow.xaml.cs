@@ -647,6 +647,8 @@ namespace ValcoSpreadsheets
             bool inGrid = G.IsKeyboardFocused;
             bool inText = Keyboard.FocusedElement is TextBox || Keyboard.FocusedElement is ComboBox || (Keyboard.FocusedElement is DependencyObject fe && UI.FindAncestor<ComboBox>(fe) != null);
 
+            if (key == Key.Escape && G.DrawTool != null) { G.CancelDraw(); StatusMsg.Text = ""; e.Handled = true; return; }
+
             // shortcuts that work anywhere
             if (ctrl && !alt)
             {

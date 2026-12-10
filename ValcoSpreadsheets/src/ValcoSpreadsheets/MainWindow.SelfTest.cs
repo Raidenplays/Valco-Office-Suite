@@ -186,6 +186,8 @@ namespace ValcoSpreadsheets
             UndoCmd(); Pump();
             SetViewMode(SheetViewMode.PageLayout); Pump();
             T(_pageLayout != null && _pageLayout.IsVisible, "Page Layout view shows pages");
+            _pageLayout.RenderVisible(); Pump();
+            T(_pageLayout.PageCounts.Drawn >= 1 && _pageLayout.PageCounts.Drawn <= _pageLayout.PageCounts.Pages, $"Page Layout draws visible pages ({_pageLayout.PageCounts.Drawn}/{_pageLayout.PageCounts.Pages})");
             PageSetMargin(2, 1.25); Pump();
             T(Math.Abs(WS.PageSetup.Margins.Left - 1.25) < 0.001, "ruler margin drag sets the left margin");
             UndoCmd(); Pump();
@@ -208,6 +210,24 @@ namespace ValcoSpreadsheets
             ChangeShapes("Shape Fill", l => { ApplyGradient(arr, true, 90); arr.Shadow = true; });
             { var dv = new System.Windows.Media.DrawingVisual(); using (var dc = dv.RenderOpen()) ShapeRenderer.Draw(dc, arr, 80, 50); }
             T(arr.Gradient != null && arr.Shadow, "gradient and shadow applied");
+            ChangeShapes("Shape Effects", l => { arr.Glow = "C0504D"; arr.GlowSize = 8; arr.Reflection = true; arr.Bevel = 6; });
+            { var dv = new System.Windows.Media.DrawingVisual(); using (var dc = dv.RenderOpen()) ShapeRenderer.Draw(dc, arr, 80, 50); }
+            // drawing shapes with the mouse: a dragged rectangle, a line drawn right-to-left, a closed freeform and a scribble
+            int before = _book.Shapes.Count;
+            BeginDrawShape("ellipse");
+            ShapeDrawn("ellipse", false, new Rect(G.ColX(3) + 5, G.RowY(5) + 5, 120, 60), new List<Point>(), false);
+            BeginDrawShape("line");
+            ShapeDrawn("line", false, new Rect(G.ColX(3), G.RowY(10), 100, 40), new List<Point> { new Point(G.ColX(3) + 100, G.RowY(10)), new Point(G.ColX(3), G.RowY(10) + 40) }, false);
+            var fpts = new List<Point> { new Point(300, 300), new Point(360, 310), new Point(340, 380), new Point(300, 300) };
+            ShapeDrawn("freeform", false, new Rect(300, 300, 60, 80), fpts, true);
+            ShapeDrawn("scribble", false, new Rect(300, 300, 60, 80), fpts.Take(3).ToList(), false);
+            G.CancelDraw();
+            var drawn = _book.Shapes.Skip(before).ToList();
+            T(drawn.Count == 4, "four shapes drawn with the mouse (" + drawn.Count + ")");
+            T(drawn.Count == 4 && Math.Abs(drawn[0].Width - 120 / G.Zoom) < 0.5, "dragged shape takes the dragged size");
+            T(drawn.Count == 4 && drawn[1].FlipH && !drawn[1].FlipV, "line drawn right to left is flipped");
+            T(drawn.Count == 4 && drawn[2].Closed && drawn[2].Path.Count == 4 && drawn[3].Fill == null && !drawn[3].Closed, "freeform closed, scribble open");
+            foreach (var sh in drawn) { var dv = new System.Windows.Media.DrawingVisual(); using (var dc = dv.RenderOpen()) ShapeRenderer.Draw(dc, sh, sh.Width, sh.Height); }
 
             // ---- save, reopen
             var path = Path.Combine(Path.GetTempPath(), "valco-selftest-" + Guid.NewGuid().ToString("N") + ".xlsx");
@@ -222,7 +242,10 @@ namespace ValcoSpreadsheets
                 T(b2.Scenarios.Count == 1 && b2.Scenarios[0].Name == "Big", "scenario read back");
                 T(V(b2.Wb.Worksheet(dataName), 3, 10) == "300", "data table values read back");
                 T(b2.Watches.Count == 1, "watch read back");
-                T(b2.Shapes.Count == 2, "shapes read back (" + b2.Shapes.Count + ")");
+                T(b2.Shapes.Count == 6, "shapes read back (" + b2.Shapes.Count + ")");
+                T(b2.Shapes.Any(x => x.Preset == "rightArrow" && x.Glow == "C0504D" && x.Reflection && Math.Abs(x.Bevel - 6) < 0.1), "glow, reflection and bevel read back");
+                T(b2.Shapes.Any(x => x.IsPath && x.Closed && x.Path.Count == 4) && b2.Shapes.Any(x => x.IsPath && !x.Closed && x.Path.Count == 3), "freeform and scribble read back");
+                T(b2.Shapes.Any(x => x.Preset == "line" && x.FlipH), "drawn line read back");
                 T(b2.Shapes.Any(x => x.TextBox && x.Text == "Hello\nWorld"), "text box text read back");
                 T(b2.Shapes.Any(x => x.Preset == "rightArrow" && x.Fill == "4F81BD"), "arrow fill read back");
                 T(b2.Shapes.Any(x => x.Preset == "rightArrow" && x.Gradient != null && Math.Abs(x.GradientAngle - 90) < 0.01 && x.Shadow), "gradient and shadow read back");

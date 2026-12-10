@@ -22,6 +22,54 @@ namespace ValcoSpreadsheets
             G.ShapesSource = () => _book.Shapes;
             G.ObjectEditRequested += o => { if (o.Shape != null) EditShapeText(o.Shape); };
             G.ObjectSelected += o => SyncShapeUi();
+            G.ShapeDrawn += ShapeDrawn;
+        }
+
+        /// <summary>Insert > Shapes: the next drag on the sheet draws the shape (a click gives the default size).</summary>
+        internal void BeginDrawShape(string preset, bool textBox = false)
+        {
+            if (G.IsEditing) CommitEdit(0, 0);
+            EndShapeEdit(true);
+            if (_viewMode != SheetViewMode.Normal && _viewMode != SheetViewMode.PageBreakPreview) SetViewMode(SheetViewMode.Normal);
+            G.ClearObjectSelection();
+            G.BeginDraw(preset, textBox);
+            StatusMsg.Text = (preset == "freeform" ? "Click to add points, drag to draw freehand; double-click or click the start point to finish. Esc cancels."
+                : preset == "scribble" ? "Drag to draw." : "Click and drag to draw the shape. Hold Shift for a square, circle or straight line.");
+        }
+
+        void ShapeDrawn(string preset, bool textBox, Rect box, List<Point> pts, bool closed)
+        {
+            double z = G.Zoom;
+            var s = ShapeModel.New(preset, textBox);
+            s.Sheet = WS.Name;
+            s.Name = (textBox ? "TextBox " : preset == "freeform" ? "Freeform " : preset == "scribble" ? "Scribble " : "Shape ") + (_book.Shapes.Count + 1);
+            bool click = box.Width < 3 && box.Height < 3;
+            if (s.IsPath)
+            {
+                if (pts.Count < 2 || click) { StatusMsg.Text = (""); return; }
+                double w = Math.Max(1, box.Width), h = Math.Max(1, box.Height);
+                s.Path = pts.Select(p => new Point((p.X - box.X) / w, (p.Y - box.Y) / h)).ToList();
+                s.Closed = closed;
+                if (!closed) s.Fill = null;
+                if (preset == "scribble") s.Closed = false;
+                s.Width = box.Width / z; s.Height = box.Height / z;
+            }
+            else if (s.IsLine)
+            {
+                if (click) box = new Rect(box.X, box.Y, s.Width * z, 0);
+                else { s.FlipH = pts[1].X < pts[0].X; s.FlipV = pts[1].Y < pts[0].Y; }
+                s.Width = box.Width / z; s.Height = box.Height / z;
+            }
+            else if (!click) { s.Width = Math.Max(4, box.Width / z); s.Height = Math.Max(4, box.Height / z); }
+            if (s.IsLine && s.FlipH && s.FlipV) { s.FlipH = s.FlipV = false; (s.ArrowStart, s.ArrowEnd) = (s.ArrowEnd, s.ArrowStart); }
+            var a = G.AnchorAt(box.TopLeft);
+            s.Row = a.Row; s.Col = a.Col; s.OffsetX = a.OffX; s.OffsetY = a.OffY;
+            ChangeShapes(textBox ? "Insert Text Box" : "Insert Shape", l => l.Add(s));
+            G.Selected = new SheetCanvas.SheetObject { Shape = s, Row = s.Row, Col = s.Col, OffX = s.OffsetX, OffY = s.OffsetY, W = s.Width, H = s.Height };
+            G.InvalidateVisual();
+            SyncShapeUi();
+            StatusMsg.Text = ("");
+            if (textBox && !App.SelfTesting) Dispatcher.BeginInvoke(new Action(() => EditShapeText(s)), System.Windows.Threading.DispatcherPriority.Background);
         }
 
         ShapeModel SelectedShape => G.Selected?.Shape;
@@ -74,7 +122,7 @@ namespace ValcoSpreadsheets
                 {
                     var p = preset;
                     var b = new Button { ToolTip = name, Padding = new Thickness(2), Margin = new Thickness(1), Style = (Style)FindResource("FmtButton"), Content = new Image { Source = ShapeRenderer.Icon(preset), Width = 18, Height = 18 } };
-                    b.Click += (s, e) => { m.IsOpen = false; InsertShape(p); };
+                    b.Click += (s, e) => { m.IsOpen = false; BeginDrawShape(p); };
                     wrap.Children.Add(b);
                 }
                 m.Items.Add(new MenuItem { Header = wrap, StaysOpenOnClick = true, Padding = new Thickness(0) });
@@ -164,9 +212,48 @@ namespace ValcoSpreadsheets
             RB.MI("No Fill", () => ChangeSelectedShape("Shape Fill", s => { s.Fill = null; s.Gradient = null; })),
             GradientMenu());
 
-        ContextMenu ShapeEffectsMenu() => RB.Menu(
-            RB.MI("Shadow", () => ChangeSelectedShape("Shape Effects", s => s.Shadow = !s.Shadow), null, null, SelectedShape?.Shadow == true),
-            RB.MI("No Shadow", () => ChangeSelectedShape("Shape Effects", s => s.Shadow = false), null, null, SelectedShape?.Shadow == false));
+        ContextMenu ShapeEffectsMenu() { var m = new ContextMenu(); foreach (var i in EffectItems()) m.Items.Add(i); return m; }
+
+        static readonly (string Name, string Hex)[] GlowColors = { ("Blue", "4F81BD"), ("Red", "C0504D"), ("Green", "9BBB59"), ("Purple", "8064A2"), ("Aqua", "4BACC6"), ("Orange", "F79646") };
+        static readonly (string Name, double Pt)[] Bevels = { ("Relaxed Inset", 4), ("Circle", 6), ("Soft Round", 8), ("Cool Slant", 10), ("Angle", 12) };
+
+        /// <summary>Excel 2007's Shape Effects: shadow, reflection, glow and bevel (3-D).</summary>
+        IEnumerable<MenuItem> EffectItems()
+        {
+            var s = SelectedShape;
+            var shadow = new MenuItem { Header = "Shadow" };
+            shadow.Items.Add(RB.MI("No Shadow", () => ChangeSelectedShape("Shape Effects", x => x.Shadow = false), null, null, s?.Shadow == false));
+            shadow.Items.Add(RB.MI("Offset Diagonal Bottom Right", () => ChangeSelectedShape("Shape Effects", x => x.Shadow = true), null, null, s?.Shadow == true));
+            yield return shadow;
+            var refl = new MenuItem { Header = "Reflection" };
+            refl.Items.Add(RB.MI("No Reflection", () => ChangeSelectedShape("Shape Effects", x => x.Reflection = false), null, null, s?.Reflection == false));
+            refl.Items.Add(RB.MI("Half Reflection, touching", () => ChangeSelectedShape("Shape Effects", x => x.Reflection = true), null, null, s?.Reflection == true));
+            yield return refl;
+            var glow = new MenuItem { Header = "Glow" };
+            glow.Items.Add(RB.MI("No Glow", () => ChangeSelectedShape("Shape Effects", x => x.Glow = null), null, null, s?.Glow == null));
+            foreach (var size in new[] { 5.0, 8, 11, 18 })
+            {
+                var sub = new MenuItem { Header = size + " pt glow" };
+                foreach (var (name, hex) in GlowColors)
+                {
+                    string h = hex; double z = size;
+                    var mi = RB.MI(name, () => ChangeSelectedShape("Shape Effects", x => { x.Glow = h; x.GlowSize = z; }), null, null,
+                        s?.Glow != null && string.Equals(s.Glow, h, StringComparison.OrdinalIgnoreCase) && Math.Abs(s.GlowSize - z) < 0.5);
+                    mi.Icon = new System.Windows.Shapes.Rectangle { Width = 14, Height = 14, Fill = new SolidColorBrush(Hex(h)) };
+                    sub.Items.Add(mi);
+                }
+                glow.Items.Add(sub);
+            }
+            yield return glow;
+            var bevel = new MenuItem { Header = "Bevel" };
+            bevel.Items.Add(RB.MI("No Bevel", () => ChangeSelectedShape("Shape Effects", x => x.Bevel = 0), null, null, s != null && s.Bevel <= 0));
+            foreach (var (name, pt) in Bevels)
+            {
+                double v = pt;
+                bevel.Items.Add(RB.MI(name, () => ChangeSelectedShape("Shape Effects", x => x.Bevel = v), null, null, s != null && Math.Abs(s.Bevel - v) < 0.5));
+            }
+            yield return bevel;
+        }
 
         MenuItem WeightMenu()
         {
@@ -196,7 +283,9 @@ namespace ValcoSpreadsheets
             if (!s.IsLine) m.Items.Add(GradientMenu());
             m.Items.Add(RB.MI("Shape Outline...", () => ShapeOutlineColor(at)));
             m.Items.Add(WeightMenu());
-            m.Items.Add(RB.MI("Shadow", () => ChangeSelectedShape("Shape Effects", x => x.Shadow = !x.Shadow), null, null, s.Shadow));
+            var effects = new MenuItem { Header = "Shape Effects" };
+            foreach (var i in EffectItems()) effects.Items.Add(i);
+            m.Items.Add(effects);
             if (s.IsLine)
             {
                 m.Items.Add(RB.MI("Arrow at End", () => ChangeSelectedShape("Arrows", x => x.ArrowEnd = !x.ArrowEnd), null, null, s.ArrowEnd));
@@ -261,10 +350,10 @@ namespace ValcoSpreadsheets
             var format = new RibbonTab("Format") { ContextGroup = DrawingTools, ContextColor = color, Visible = false }
                 .Add(RB.Group("Insert Shapes", null,
                     RB.Large("IconShapes", "Shapes", null, "Insert ready-made shapes.", ShapesMenu),
-                    RB.Large("IconTextBox", "Text\nBox", () => InsertShape("rect", true), "Insert a text box.")))
+                    RB.Large("IconTextBox", "Text\nBox", () => BeginDrawShape("rect", true), "Draw a text box on the sheet.")))
                 .Add(RB.Group("Shape Styles", null,
                     _shapeFillBtn, _shapeLineBtn,
-                    RB.Large("IconShapeEffects", "Shape\nEffects", null, "Apply a visual effect, such as a shadow, to the selected shape.", ShapeEffectsMenu),
+                    RB.Large("IconShapeEffects", "Shape\nEffects", null, "Apply a visual effect to the selected shape, such as shadow, reflection, glow or bevel.", ShapeEffectsMenu),
                     RB.Large("IconTextBox", "Edit\nText", () => { if (SelectedShape is ShapeModel s) EditShapeText(s); }, "Type text in the selected shape.")))
                 .Add(RB.Group("Arrange", null,
                     RB.Stack(

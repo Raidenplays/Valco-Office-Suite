@@ -25,6 +25,16 @@ namespace ValcoSpreadsheets.Model
         public double GradientAngle = 90;
         /// <summary>Outer drop shadow (down-right, like Excel's "Offset Diagonal Bottom Right").</summary>
         public bool Shadow;
+        /// <summary>Glow color (RRGGBB) or null; GlowSize in points.</summary>
+        public string Glow;
+        public double GlowSize = 8;
+        /// <summary>Half reflection below the shape.</summary>
+        public bool Reflection;
+        /// <summary>3-D bevel on the top face, in points (0 = none).</summary>
+        public double Bevel;
+        /// <summary>Freeform / scribble points as fractions (0..1) of the shape's box; Closed joins the last point to the first.</summary>
+        public List<System.Windows.Point> Path;
+        public bool Closed;
         public double LineWidth = 2;          // points
         public bool LineDash;
         public bool ArrowEnd, ArrowStart;     // for lines
@@ -45,7 +55,14 @@ namespace ValcoSpreadsheets.Model
 
         public bool IsLine => Preset is "line" or "straightConnector1" or "bentConnector3" or "curvedConnector3";
 
-        public ShapeModel Clone() => (ShapeModel)MemberwiseClone();
+        public bool IsPath => Preset is "freeform" or "scribble";
+
+        public ShapeModel Clone()
+        {
+            var c = (ShapeModel)MemberwiseClone();
+            if (Path != null) c.Path = new List<System.Windows.Point>(Path);
+            return c;
+        }
 
         /// <summary>Excel's defaults: a blue shape with white text, or a white text box with black text.</summary>
         public static ShapeModel New(string preset, bool textBox)
@@ -53,6 +70,7 @@ namespace ValcoSpreadsheets.Model
             var s = new ShapeModel { Preset = preset, TextBox = textBox };
             if (textBox) { s.Fill = "FFFFFF"; s.Line = "000000"; s.LineWidth = 0.75; s.FontColor = "000000"; s.HAlign = "l"; s.VAlign = "t"; s.Width = 160; s.Height = 60; }
             if (s.IsLine) { s.Fill = null; s.Line = "4F81BD"; s.LineWidth = 2.25; s.Height = 0; s.Width = 120; s.ArrowEnd = preset == "straightConnector1"; }
+            if (preset == "scribble") { s.Fill = null; s.Line = "4F81BD"; s.LineWidth = 2.25; }
             return s;
         }
     }
@@ -136,6 +154,29 @@ namespace ValcoSpreadsheets.Model
             return list;
         }
 
+        /// <summary>Reads the first path of a custGeom as points; curves keep their end points.</summary>
+        static bool ReadPath(XElement cg, ShapeModel m)
+        {
+            var path = cg.Element(A + "pathLst")?.Element(A + "path");
+            if (path == null) return false;
+            double w = (double?)path.Attribute("w") ?? 0, h = (double?)path.Attribute("h") ?? 0;
+            var pts = new List<System.Windows.Point>();
+            bool closed = false;
+            foreach (var e in path.Elements())
+            {
+                if (e.Name == A + "close") { closed = true; continue; }
+                var pt = e.Elements(A + "pt").LastOrDefault();
+                if (pt == null) continue;
+                pts.Add(new System.Windows.Point((double?)pt.Attribute("x") ?? 0, (double?)pt.Attribute("y") ?? 0));
+            }
+            if (pts.Count < 2) return false;
+            if (w <= 0) w = Math.Max(1, pts.Max(p => p.X));
+            if (h <= 0) h = Math.Max(1, pts.Max(p => p.Y));
+            m.Path = pts.Select(p => new System.Windows.Point(p.X / w, p.Y / h)).ToList();
+            m.Closed = closed;
+            return true;
+        }
+
         static ShapeModel FromXml(XElement sp)
         {
             var nv = sp.Element(XDR + "nvSpPr") ?? sp.Element(XDR + "nvCxnSpPr");
@@ -145,7 +186,8 @@ namespace ValcoSpreadsheets.Model
                 Name = (string)nv?.Element(XDR + "cNvPr")?.Attribute("name") ?? "",
                 TextBox = (string)nv?.Element(XDR + "cNvSpPr")?.Attribute("txBox") == "1",
             };
-            m.Preset = (string)spPr?.Element(A + "prstGeom")?.Attribute("prst") ?? (spPr?.Element(A + "custGeom") != null ? "rect" : "rect");
+            m.Preset = (string)spPr?.Element(A + "prstGeom")?.Attribute("prst") ?? "rect";
+            if (spPr?.Element(A + "custGeom") is XElement cg && ReadPath(cg, m)) m.Preset = "freeform";
             var xfrm = spPr?.Element(A + "xfrm");
             if (xfrm != null)
             {
@@ -175,7 +217,16 @@ namespace ValcoSpreadsheets.Model
                     if (stops.Count > 1) m.Gradient = Color(stops.Last());
                     if (long.TryParse((string)gf.Element(A + "lin")?.Attribute("ang"), out var ang)) m.GradientAngle = ang / 60000.0;
                 }
-                m.Shadow = spPr.Element(A + "effectLst")?.Element(A + "outerShdw") != null;
+                var fx = spPr.Element(A + "effectLst");
+                m.Shadow = fx?.Element(A + "outerShdw") != null;
+                if (fx?.Element(A + "glow") is XElement glow)
+                {
+                    m.Glow = Color(glow) ?? "4F81BD";
+                    if (long.TryParse((string)glow.Attribute("rad"), out var gr)) m.GlowSize = gr / EmuPerPt;
+                }
+                m.Reflection = fx?.Element(A + "reflection") != null;
+                if (spPr.Element(A + "sp3d")?.Element(A + "bevelT") is XElement bv)
+                    m.Bevel = long.TryParse((string)bv.Attribute("w"), out var bw) ? bw / EmuPerPt : 6;
                 if (spPr.Element(A + "ln") is XElement ln)
                 {
                     if (long.TryParse((string)ln.Attribute("w"), out var w)) m.LineWidth = w / EmuPerPt;
@@ -279,7 +330,22 @@ namespace ValcoSpreadsheets.Model
             if (m.LineDash) ln.Add(new XElement(A + "prstDash", new XAttribute("val", "dash")));
             if (m.ArrowStart) ln.Add(new XElement(A + "headEnd", new XAttribute("type", "triangle")));
             if (m.ArrowEnd) ln.Add(new XElement(A + "tailEnd", new XAttribute("type", "triangle")));
-            var spPr = new XElement(XDR + "spPr", xfrm, new XElement(A + "prstGeom", new XAttribute("prst", m.Preset), new XElement(A + "avLst")));
+            XElement geom;
+            if (m.IsPath && m.Path != null && m.Path.Count >= 2)
+            {
+                const long W = 100000, H = 100000;
+                var p = new XElement(A + "path", new XAttribute("w", W), new XAttribute("h", H));
+                if (!m.Closed) p.SetAttributeValue("fill", "none");
+                XElement Pt(System.Windows.Point q) => new XElement(A + "pt", new XAttribute("x", (long)Math.Round(q.X * W)), new XAttribute("y", (long)Math.Round(q.Y * H)));
+                p.Add(new XElement(A + "moveTo", Pt(m.Path[0])));
+                foreach (var q in m.Path.Skip(1)) p.Add(new XElement(A + "lnTo", Pt(q)));
+                if (m.Closed) p.Add(new XElement(A + "close"));
+                geom = new XElement(A + "custGeom", new XElement(A + "avLst"), new XElement(A + "gdLst"), new XElement(A + "ahLst"), new XElement(A + "cxnLst"),
+                    new XElement(A + "rect", new XAttribute("l", "0"), new XAttribute("t", "0"), new XAttribute("r", "r"), new XAttribute("b", "b")),
+                    new XElement(A + "pathLst", p));
+            }
+            else geom = new XElement(A + "prstGeom", new XAttribute("prst", m.IsPath ? "rect" : m.Preset), new XElement(A + "avLst"));
+            var spPr = new XElement(XDR + "spPr", xfrm, geom);
             if (!m.IsLine) spPr.Add(m.Fill != null && m.Gradient != null
                 ? new XElement(A + "gradFill", new XAttribute("rotWithShape", "1"),
                     new XElement(A + "gsLst",
@@ -288,11 +354,29 @@ namespace ValcoSpreadsheets.Model
                     new XElement(A + "lin", new XAttribute("ang", (long)(m.GradientAngle * 60000)), new XAttribute("scaled", "1")))
                 : Fill(m.Fill));
             spPr.Add(ln);
-            if (m.Shadow)
-                spPr.Add(new XElement(A + "effectLst",
-                    new XElement(A + "outerShdw", new XAttribute("blurRad", 50800), new XAttribute("dist", 38100), new XAttribute("dir", 2700000),
+            if (m.Shadow || m.Glow != null || m.Reflection)
+            {
+                // CT_EffectList order: blur, fillOverlay, glow, innerShdw, outerShdw, prstShdw, reflection, softEdge
+                var fx = new XElement(A + "effectLst");
+                if (m.Glow != null)
+                    fx.Add(new XElement(A + "glow", new XAttribute("rad", (long)(m.GlowSize * EmuPerPt)),
+                        new XElement(A + "srgbClr", new XAttribute("val", m.Glow), new XElement(A + "alpha", new XAttribute("val", 40000)))));
+                if (m.Shadow)
+                    fx.Add(new XElement(A + "outerShdw", new XAttribute("blurRad", 50800), new XAttribute("dist", 38100), new XAttribute("dir", 2700000),
                         new XAttribute("algn", "tl"), new XAttribute("rotWithShape", "0"),
-                        new XElement(A + "prstClr", new XAttribute("val", "black"), new XElement(A + "alpha", new XAttribute("val", 40000))))));
+                        new XElement(A + "prstClr", new XAttribute("val", "black"), new XElement(A + "alpha", new XAttribute("val", 40000)))));
+                if (m.Reflection)
+                    fx.Add(new XElement(A + "reflection", new XAttribute("blurRad", 6350), new XAttribute("stA", 50000), new XAttribute("endA", 300),
+                        new XAttribute("endPos", 55000), new XAttribute("dir", 5400000), new XAttribute("sy", -100000), new XAttribute("algn", "bl"), new XAttribute("rotWithShape", "0")));
+                spPr.Add(fx);
+            }
+            if (m.Bevel > 0)
+            {
+                spPr.Add(new XElement(A + "scene3d",
+                    new XElement(A + "camera", new XAttribute("prst", "orthographicFront")),
+                    new XElement(A + "lightRig", new XAttribute("rig", "threePt"), new XAttribute("dir", "t"))));
+                spPr.Add(new XElement(A + "sp3d", new XElement(A + "bevelT", new XAttribute("w", (long)(m.Bevel * EmuPerPt)), new XAttribute("h", (long)(m.Bevel * EmuPerPt / 2)))));
+            }
 
             string name = string.IsNullOrEmpty(m.Name) ? (m.TextBox ? "TextBox " : m.IsLine ? "Straight Connector " : "Shape ") + id : m.Name;
             XElement shape;

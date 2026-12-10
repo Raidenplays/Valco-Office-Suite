@@ -227,7 +227,7 @@ namespace ValcoSpreadsheets
                 .Add(RB.Group("Links", null,
                     RB.Large("IconLink", "Hyperlink", InsertHyperlink, "Create a link to a Web page, a picture, an e-mail address, or a program. (Ctrl+K)")))
                 .Add(RB.Group("Text", null,
-                    RB.Large("IconTextBox", "Text\nBox", () => InsertShape("rect", true), "Insert a text box to put anywhere on the sheet."),
+                    RB.Large("IconTextBox", "Text\nBox", () => BeginDrawShape("rect", true), "Draw a text box anywhere on the sheet."),
                     RB.Large("IconHeader", "Header\n& Footer", () => SetViewMode(SheetViewMode.PageLayout), "Edit the page header or footer. The sheet switches to Page Layout view, where you can type the header and footer on the page."),
                     RB.Large("IconSymbol", "Symbol", InsertSymbol, "Insert characters that are not on your keyboard.")));
 

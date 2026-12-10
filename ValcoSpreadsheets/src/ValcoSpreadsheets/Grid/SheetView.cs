@@ -582,6 +582,7 @@ namespace ValcoSpreadsheets.Grid
             }
             DrawFilterButtons(dc, ws, visRows, visCols);
             DrawObjects(dc);
+            DrawShapePreview(dc);
 
             // ---- selection
             DrawSelection(dc);
@@ -1320,6 +1321,141 @@ namespace ValcoSpreadsheets.Grid
 
         public void ForgetPictureCache() => _pics.Clear();
 
+        // ===================================================================== drawing a new shape with the mouse
+        /// <summary>The preset being drawn (Insert > Shapes, then drag on the sheet), or null.</summary>
+        public string DrawTool { get; private set; }
+        bool _drawTextBox, _drawing, _drawPressed;
+        List<Point> _drawPts;
+        Point _drawStart, _drawEnd;
+        /// <summary>preset, text box, box in canvas pixels, points in canvas pixels (lines, freeform, scribble), closed.</summary>
+        public event Action<string, bool, Rect, List<Point>, bool> ShapeDrawn;
+
+        public void BeginDraw(string preset, bool textBox)
+        {
+            DrawTool = preset; _drawTextBox = textBox; _drawing = false; _drawPressed = false; _drawPts = null;
+            Cursor = Cursors.Cross;
+            Focus();
+        }
+
+        public void CancelDraw()
+        {
+            if (DrawTool == null) return;
+            // a freeform with enough points is kept, like pressing Esc in Excel
+            if (DrawTool == "freeform" && _drawing && _drawPts != null && _drawPts.Count >= 2) { FinishDraw(false); return; }
+            DrawTool = null; _drawing = false; _drawPts = null;
+            if (IsMouseCaptured) ReleaseMouseCapture();
+            Cursor = null;
+            InvalidateVisual();
+        }
+
+        /// <summary>The anchor (cell and offset in unzoomed pixels) of a point on the canvas.</summary>
+        public (int Row, int Col, double OffX, double OffY) AnchorAt(Point p)
+        {
+            BuildLanes();
+            var (row, col) = CellAt(new Point(Math.Max(HeaderW + 1, p.X), Math.Max(HeaderH + 1, p.Y)));
+            row = Math.Max(1, row); col = Math.Max(1, col);
+            return (row, col, Math.Max(0, (p.X - ColX(col)) / Zoom), Math.Max(0, (p.Y - RowY(row)) / Zoom));
+        }
+
+        void DrawDown(Point p, MouseButtonEventArgs e)
+        {
+            _drawPressed = true;
+            if (DrawTool == "freeform")
+            {
+                if (!_drawing) { _drawing = true; _drawPts = new List<Point> { p }; }
+                else if (e.ClickCount >= 2) { FinishDraw(false); return; }
+                else if (_drawPts.Count >= 3 && (p - _drawPts[0]).Length <= 6) { FinishDraw(true); return; }
+                else _drawPts.Add(p);
+                _drawEnd = p;
+                CaptureMouse();
+                InvalidateVisual();
+                return;
+            }
+            _drawing = true;
+            _drawStart = _drawEnd = p;
+            _drawPts = DrawTool == "scribble" ? new List<Point> { p } : null;
+            CaptureMouse();
+        }
+
+        void DrawMove(Point p)
+        {
+            if (!_drawing) return;
+            if (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) && DrawTool is not ("freeform" or "scribble"))
+            {
+                // Shift keeps a square / circle, or a straight 45° line
+                double dx = p.X - _drawStart.X, dy = p.Y - _drawStart.Y, m = Math.Max(Math.Abs(dx), Math.Abs(dy));
+                p = new Point(_drawStart.X + Math.Sign(dx == 0 ? 1 : dx) * m, _drawStart.Y + Math.Sign(dy == 0 ? 1 : dy) * m);
+            }
+            _drawEnd = p;
+            if (_drawPressed && _drawPts != null && DrawTool is "freeform" or "scribble" && (p - _drawPts[^1]).Length >= 3) _drawPts.Add(p);
+            InvalidateVisual();
+        }
+
+        void DrawUp(Point p)
+        {
+            _drawPressed = false;
+            if (!_drawing) return;
+            if (DrawTool == "freeform")
+            {
+                // a dragged stroke stays part of the freeform; keep going until a double-click or the start point
+                if (IsMouseCaptured) ReleaseMouseCapture();
+                return;
+            }
+            DrawMove(p);
+            FinishDraw(false);
+        }
+
+        void FinishDraw(bool closed)
+        {
+            string tool = DrawTool; bool tb = _drawTextBox;
+            var pts = _drawPts;
+            Rect box;
+            if (pts != null)
+            {
+                if (tool == "freeform" && !closed && pts.Count >= 3 && (pts[^1] - pts[0]).Length <= 6) closed = true;
+                box = new Rect(new Point(pts.Min(q => q.X), pts.Min(q => q.Y)), new Point(pts.Max(q => q.X), pts.Max(q => q.Y)));
+            }
+            else
+            {
+                box = new Rect(_drawStart, _drawEnd);
+                pts = new List<Point> { _drawStart, _drawEnd };
+            }
+            DrawTool = null; _drawing = false; _drawPts = null;
+            if (IsMouseCaptured) ReleaseMouseCapture();
+            Cursor = null;
+            InvalidateVisual();
+            if (pts.Count >= 1) ShapeDrawn?.Invoke(tool, tb, box, pts, closed);
+        }
+
+        void DrawShapePreview(DrawingContext dc)
+        {
+            if (DrawTool == null || !_drawing) return;
+            var pen = new Pen(new SolidColorBrush(Color.FromRgb(0x4F, 0x81, 0xBD)), 1.5);
+            if (_drawPts != null)
+            {
+                var g = new StreamGeometry();
+                using (var c = g.Open())
+                {
+                    c.BeginFigure(_drawPts[0], false, false);
+                    c.PolyLineTo(_drawPts.Skip(1).Concat(DrawTool == "freeform" ? new[] { _drawEnd } : Array.Empty<Point>()).ToList(), true, true);
+                }
+                dc.DrawGeometry(null, pen, g);
+                return;
+            }
+            var r = new Rect(_drawStart, _drawEnd);
+            var m = new ShapeModel { Preset = DrawTool, Fill = "4F81BD", Line = "385D8A", LineWidth = 1 };
+            if (_drawTextBox) { m.Fill = null; m.Line = "000000"; m.LineDash = true; }
+            if (m.IsLine)
+            {
+                dc.DrawLine(pen, _drawStart, _drawEnd);
+                return;
+            }
+            dc.PushOpacity(0.5);
+            dc.PushTransform(new TranslateTransform(r.X, r.Y));
+            ShapeRenderer.Draw(dc, m, r.Width, r.Height, Zoom);
+            dc.Pop(); dc.Pop();
+        }
+
         // ===================================================================== mouse
         enum Drag { None, Select, ColHeaders, RowHeaders, ColResize, RowResize, Fill, Move, PointRef, Object }
         Drag _drag;
@@ -1357,6 +1493,7 @@ namespace ValcoSpreadsheets.Grid
             base.OnMouseMove(e);
             var p = e.GetPosition(this);
             _lastMouse = p;
+            if (DrawTool != null) { Cursor = Cursors.Cross; DrawMove(p); return; }
             if (_breakDrag.HasValue)
             {
                 _breakDragAt = _breakDrag.Value.Row ? p.Y : p.X;
@@ -1471,6 +1608,14 @@ namespace ValcoSpreadsheets.Grid
             var p = e.GetPosition(this);
             bool shift = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift), ctrl = Keyboard.Modifiers.HasFlag(ModifierKeys.Control);
             BuildLanes();
+
+            // Insert > Shapes: draw the new shape
+            if (DrawTool != null)
+            {
+                if (p.X > HeaderW && p.Y > HeaderH) DrawDown(p, e); else CancelDraw();
+                e.Handled = true;
+                return;
+            }
 
             // Page Break Preview: drag a page break
             if (Mode == EditMode.Ready && BreakAt(p) is { } pageBreak)
@@ -1595,6 +1740,7 @@ namespace ValcoSpreadsheets.Grid
         protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
         {
             base.OnMouseLeftButtonUp(e);
+            if (DrawTool != null) { DrawUp(e.GetPosition(this)); return; }
             if (_breakDrag.HasValue)
             {
                 var b = _breakDrag.Value;
