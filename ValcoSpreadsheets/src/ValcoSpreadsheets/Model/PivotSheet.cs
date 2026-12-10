@@ -139,7 +139,7 @@ namespace ValcoSpreadsheets.Model
             return l;
         }
 
-        public static PivotSpec ReadSpec(IXLPivotTable pt)
+        public static PivotSpec ReadSpec(IXLPivotTable pt, PivotInfo info = null)
         {
             var s = new PivotSpec { Name = pt.Name };
             foreach (var f in Fields(pt.RowLabels)) if (!f.SourceName.StartsWith("{{")) s.Rows.Add(f.SourceName);
@@ -148,13 +148,7 @@ namespace ValcoSpreadsheets.Model
             {
                 if (f.SourceName.StartsWith("{{")) continue;
                 List<string> sel = null;
-                try
-                {
-                    var items = new List<string>();
-                    foreach (XLCellValue v in f.SelectedValues) items.Add(PivotSource.ItemText(v));
-                    if (items.Count > 0) sel = items;
-                }
-                catch { }
+                if (info != null && info.FilterSel.TryGetValue(f.SourceName, out var l) && l != null) sel = l.ToList();
                 s.Filters.Add(new PivotFilterField { Source = f.SourceName, Selected = sel });
             }
             try
@@ -177,33 +171,43 @@ namespace ValcoSpreadsheets.Model
             return s;
         }
 
-        /// <summary>Why the last WriteSpec had to make the PivotTable again (for the self-test log).</summary>
-        public static string LastRebuild;
-
         /// <summary>
-        /// Writes a layout into ClosedXML's PivotTable definition. If ClosedXML won't change the existing one,
-        /// the PivotTable is made again on the same cache with the new layout. Returns the PivotTable to use.
+        /// Writes a layout into ClosedXML's PivotTable definition. The PivotTable is made again on the same cache
+        /// (changing one ClosedXML loaded from a file isn't reliable), keeping its part in the file so no copy is left behind.
+        /// Report filter selections go into <paramref name="info"/>. Returns the PivotTable to use from now on.
         /// </summary>
-        public static IXLPivotTable WriteSpec(IXLPivotTable pt, PivotSpec s, PivotSource src)
+        public static IXLPivotTable WriteSpec(IXLPivotTable pt, PivotSpec s, PivotInfo info)
         {
-            LastRebuild = null;
-            try { pt.PivotCache.Refresh(); } catch { }
-            try { Fill(pt, s, src); return pt; }
-            catch (Exception ex)
+            var ws = pt.Worksheet;
+            string name = pt.Name;
+            var cell = pt.TargetCell;
+            var cache = pt.PivotCache;
+            try { cache.Refresh(); } catch { }
+            ws.PivotTables.Delete(name);
+            var npt = ws.PivotTables.Add(name, cell, cache);
+            CopyRelId(pt, npt);
+            Fill(npt, s);
+            if (info != null)
             {
-                LastRebuild = ex.GetType().Name + ": " + ex.Message;
-                var ws = pt.Worksheet;
-                string name = pt.Name;
-                var cell = pt.TargetCell;
-                var cache = pt.PivotCache;
-                ws.PivotTables.Delete(name);
-                var npt = ws.PivotTables.Add(name, cell, cache);
-                Fill(npt, s, src);
-                return npt;
+                info.FilterSel.Clear();
+                foreach (var f in s.Filters) if (f.Selected != null) info.FilterSel[f.Source] = f.Selected.ToList();
             }
+            return npt;
         }
 
-        static void Fill(IXLPivotTable pt, PivotSpec s, PivotSource src)
+        /// <summary>The new PivotTable takes over the old one's part in the package (ClosedXML's RelId), so saving replaces it.</summary>
+        static void CopyRelId(IXLPivotTable from, IXLPivotTable to)
+        {
+            try
+            {
+                var p = from.GetType().GetProperty("RelId", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic);
+                var v = p?.GetValue(from) as string;
+                if (p != null && p.CanWrite && !string.IsNullOrEmpty(v)) p.SetValue(to, v);
+            }
+            catch { }
+        }
+
+        static void Fill(IXLPivotTable pt, PivotSpec s)
         {
             pt.ShowGrandTotalsRows = s.GrandCols;
             pt.ShowGrandTotalsColumns = s.GrandRows;
@@ -212,20 +216,7 @@ namespace ValcoSpreadsheets.Model
             pt.ColumnLabels.Clear();
             pt.RowLabels.Clear();
             pt.Values.Clear();
-            foreach (var f in s.Filters)
-            {
-                var pf = pt.ReportFilters.Add(f.Source);
-                if (f.Selected != null && src != null)
-                {
-                    int i = src.IndexOf(f.Source);
-                    if (i >= 0)
-                    {
-                        var vals = new Dictionary<string, XLCellValue>(StringComparer.OrdinalIgnoreCase);
-                        foreach (var r in src.Records) { var t = PivotSource.ItemText(r[i]); if (!vals.ContainsKey(t)) vals[t] = r[i]; }
-                        foreach (var sel in f.Selected) if (vals.TryGetValue(sel, out var v) && !v.IsBlank) pf.AddSelectedValue(v);
-                    }
-                }
-            }
+            foreach (var f in s.Filters) pt.ReportFilters.Add(f.Source);
             foreach (var c in s.Columns) pt.ColumnLabels.Add(c);
             foreach (var r in s.Rows) pt.RowLabels.Add(r);
             foreach (var v in s.Values)

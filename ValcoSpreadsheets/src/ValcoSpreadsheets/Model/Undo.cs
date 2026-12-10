@@ -206,6 +206,8 @@ namespace ValcoSpreadsheets.Model
         {
             var ms = new MemoryStream();
             _book.Wb.SaveAs(ms, new SaveOptions { EvaluateFormulasBeforeSaving = false, ValidatePackage = false });
+            // a PivotTable that was made again must not come back twice
+            if (_book.Extras.Pivots.Count > 0) try { ms.Position = 0; ExtrasIO.CleanPivotParts(ms, _book.Wb); } catch { }
             return ms.ToArray();
         }
 

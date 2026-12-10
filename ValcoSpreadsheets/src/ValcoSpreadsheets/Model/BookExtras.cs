@@ -18,7 +18,15 @@ namespace ValcoSpreadsheets.Model
         public CellRect SourceRect;
         public string SourceName;   // ...or a table / defined name
         public CellRect Area;       // cells it fills, report filters included
-        public PivotInfo Clone() => (PivotInfo)MemberwiseClone();
+        /// <summary>Report filter selections (field -> shown items). Kept here, and written into the file on save.</summary>
+        public Dictionary<string, List<string>> FilterSel = new(StringComparer.OrdinalIgnoreCase);
+        public PivotInfo Clone()
+        {
+            var c = (PivotInfo)MemberwiseClone();
+            c.FilterSel = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+            foreach (var kv in FilterSel) c.FilterSel[kv.Key] = kv.Value?.ToList();
+            return c;
+        }
         public string SourceText => SourceName ?? (Quote(SourceSheet) + "!" + Abs(SourceRect));
 
         public static string Quote(string sheet) => sheet.Any(ch => !char.IsLetterOrDigit(ch) && ch != '_') ? "'" + sheet.Replace("'", "''") + "'" : sheet;
@@ -129,6 +137,7 @@ namespace ValcoSpreadsheets.Model
                             if (sref != null && A1.TryParse(sref, out var sr)) { info.SourceRect = sr; info.SourceSheet = (string)src.Attribute("sheet") ?? name; }
                             else info.SourceName = (string)src.Attribute("name");
                         }
+                        try { ReadSelections(def, cdp == null ? null : Load(cdp).Root, info); } catch { }
                         if (info.Name != null) res.Pivots.Add(info);
                     }
                     catch { }
@@ -223,15 +232,27 @@ namespace ValcoSpreadsheets.Model
             }
         }
 
-        /// <summary>Puts data tables and scenarios into a saved .xlsx.</summary>
-        public static void Write(string path, IEnumerable<DataTableDef> tables, IEnumerable<ScenarioDef> scenarios)
+        /// <summary>
+        /// Finishes a saved .xlsx: drops PivotTable parts ClosedXML left behind, and writes report filter selections,
+        /// data tables and scenarios (ClosedXML keeps none of them).
+        /// </summary>
+        public static void Write(string path, XLWorkbook wb, IEnumerable<PivotInfo> pivots, IEnumerable<DataTableDef> tables, IEnumerable<ScenarioDef> scenarios)
         {
-            var dts = tables.ToList();
-            var scs = scenarios.ToList();
-            if (dts.Count == 0 && scs.Count == 0) return;
             using var doc = SpreadsheetDocument.Open(path, true);
+            Write(doc, wb, pivots, tables, scenarios);
+        }
+
+        public static void Write(SpreadsheetDocument doc, XLWorkbook wb, IEnumerable<PivotInfo> pivots, IEnumerable<DataTableDef> tables, IEnumerable<ScenarioDef> scenarios)
+        {
             var wbp = doc.WorkbookPart;
+            if (wbp == null) return;
             var wbx = Load(wbp);
+            if (wb != null) CleanPivotParts(wbp, wbx, wb);
+            var pvs = (pivots ?? Enumerable.Empty<PivotInfo>()).Where(p => p.FilterSel.Count > 0).ToList();
+            if (pvs.Count > 0) WriteSelections(wbp, wbx, pvs);
+            var dts = (tables ?? Enumerable.Empty<DataTableDef>()).ToList();
+            var scs = (scenarios ?? Enumerable.Empty<ScenarioDef>()).ToList();
+            if (dts.Count == 0 && scs.Count == 0) return;
             foreach (var sh in wbx.Root.Element(M + "sheets")?.Elements(M + "sheet") ?? Enumerable.Empty<XElement>())
             {
                 string name = (string)sh.Attribute("name");
@@ -277,6 +298,142 @@ namespace ValcoSpreadsheets.Model
 
                 using (var s = wsp.GetStream(FileMode.Create, FileAccess.Write)) x.Save(s);
             }
+        }
+
+        static IEnumerable<(string Name, WorksheetPart Part)> Sheets(WorkbookPart wbp, XDocument wbx)
+        {
+            foreach (var sh in wbx.Root.Element(M + "sheets")?.Elements(M + "sheet") ?? Enumerable.Empty<XElement>())
+            {
+                string rid = (string)sh.Attribute(XName.Get("id", "http://schemas.openxmlformats.org/officeDocument/2006/relationships"));
+                if (rid != null && TryPart(wbp, rid) is WorksheetPart wsp) yield return ((string)sh.Attribute("name"), wsp);
+            }
+        }
+
+        /// <summary>
+        /// ClosedXML never removes the part of a PivotTable that was deleted or made again, so the file would
+        /// keep a stale copy: parts whose PivotTable isn't in the workbook any more are removed.
+        /// </summary>
+        static void CleanPivotParts(WorkbookPart wbp, XDocument wbx, XLWorkbook wb)
+        {
+            var live = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var ws in wb.Worksheets) foreach (var p in PivotSheet.All(ws)) live.Add(ws.Name + "\u0001" + p.Name);
+            foreach (var (name, wsp) in Sheets(wbp, wbx).ToList())
+            {
+                var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var ptp in wsp.PivotTableParts.ToList())
+                {
+                    string pname;
+                    try { pname = (string)Load(ptp).Root.Attribute("name"); } catch { continue; }
+                    var key = name + "\u0001" + pname;
+                    if (!live.Contains(key) || !seen.Add(key)) wsp.DeletePart(ptp);
+                }
+            }
+        }
+
+        /// <summary>Removes left-behind PivotTable parts from a workbook saved to a stream (undo snapshots).</summary>
+        public static void CleanPivotParts(Stream package, XLWorkbook wb)
+        {
+            using var doc = SpreadsheetDocument.Open(package, true);
+            var wbp = doc.WorkbookPart;
+            if (wbp == null) return;
+            CleanPivotParts(wbp, Load(wbp), wb);
+        }
+
+        // ---------------------------------------------------------------- report filter selections
+        /// <summary>The text of each shared item of a cache field, as Valco shows items.</summary>
+        static List<string> SharedItems(XElement cacheDef, int field)
+        {
+            var cf = cacheDef?.Element(M + "cacheFields")?.Elements(M + "cacheField").ElementAtOrDefault(field);
+            var si = cf?.Element(M + "sharedItems");
+            var l = new List<string>();
+            if (si == null) return l;
+            foreach (var e in si.Elements())
+            {
+                var v = (string)e.Attribute("v");
+                switch (e.Name.LocalName)
+                {
+                    case "n": l.Add(double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? PivotSource.ItemText(d) : v); break;
+                    case "d": l.Add(DateTime.TryParse(v, CultureInfo.InvariantCulture, DateTimeStyles.None, out var dt) ? PivotSource.ItemText(dt) : v); break;
+                    case "b": l.Add(v == "1" || v == "true" ? "TRUE" : "FALSE"); break;
+                    case "m": l.Add("(blank)"); break;
+                    default: l.Add(v ?? ""); break;
+                }
+            }
+            return l;
+        }
+
+        static List<string> CacheFieldNames(XElement cacheDef) =>
+            cacheDef?.Element(M + "cacheFields")?.Elements(M + "cacheField").Select(c => (string)c.Attribute("name") ?? "").ToList() ?? new List<string>();
+
+        static void ReadSelections(XElement def, XElement cacheDef, PivotInfo info)
+        {
+            var names = CacheFieldNames(cacheDef);
+            var pfs = def.Element(M + "pivotFields")?.Elements(M + "pivotField").ToList() ?? new List<XElement>();
+            foreach (var pg in def.Element(M + "pageFields")?.Elements(M + "pageField") ?? Enumerable.Empty<XElement>())
+            {
+                int fld = (int?)pg.Attribute("fld") ?? -1;
+                if (fld < 0 || fld >= names.Count || fld >= pfs.Count) continue;
+                var shared = SharedItems(cacheDef, fld);
+                var items = pfs[fld].Element(M + "items")?.Elements(M + "item").Where(i => i.Attribute("t") == null).ToList() ?? new List<XElement>();
+                string Text(XElement it) { int x = (int?)it.Attribute("x") ?? -1; return x >= 0 && x < shared.Count ? shared[x] : null; }
+                int? item = (int?)pg.Attribute("item");
+                if (item.HasValue && item.Value >= 0 && item.Value < items.Count)
+                {
+                    var t = Text(items[item.Value]);
+                    if (t != null) info.FilterSel[names[fld]] = new List<string> { t };
+                }
+                else if (items.Any(i => (string)i.Attribute("h") is "1" or "true"))
+                {
+                    var shown = items.Where(i => !((string)i.Attribute("h") is "1" or "true")).Select(Text).Where(t => t != null).ToList();
+                    if (shown.Count > 0) info.FilterSel[names[fld]] = shown;
+                }
+            }
+        }
+
+        static void WriteSelections(WorkbookPart wbp, XDocument wbx, List<PivotInfo> pivots)
+        {
+            foreach (var (sheet, wsp) in Sheets(wbp, wbx))
+                foreach (var ptp in wsp.PivotTableParts)
+                {
+                    XDocument dx;
+                    try { dx = Load(ptp); } catch { continue; }
+                    var def = dx.Root;
+                    var info = pivots.FirstOrDefault(p => string.Equals(p.Sheet, sheet, StringComparison.OrdinalIgnoreCase) && string.Equals(p.Name, (string)def.Attribute("name"), StringComparison.OrdinalIgnoreCase));
+                    var cdp = ptp.PivotTableCacheDefinitionPart;
+                    if (info == null || cdp == null) continue;
+                    var cacheDef = Load(cdp).Root;
+                    var names = CacheFieldNames(cacheDef);
+                    var pfs = def.Element(M + "pivotFields")?.Elements(M + "pivotField").ToList() ?? new List<XElement>();
+                    bool changed = false;
+                    foreach (var pg in def.Element(M + "pageFields")?.Elements(M + "pageField") ?? Enumerable.Empty<XElement>())
+                    {
+                        int fld = (int?)pg.Attribute("fld") ?? -1;
+                        if (fld < 0 || fld >= names.Count || fld >= pfs.Count) continue;
+                        if (!info.FilterSel.TryGetValue(names[fld], out var sel) || sel == null || sel.Count == 0) continue;
+                        var shared = SharedItems(cacheDef, fld);
+                        var items = pfs[fld].Element(M + "items")?.Elements(M + "item").Where(i => i.Attribute("t") == null).ToList() ?? new List<XElement>();
+                        bool Shown(XElement it)
+                        {
+                            int x = (int?)it.Attribute("x") ?? -1;
+                            return x >= 0 && x < shared.Count && sel.Any(s => string.Equals(s, shared[x], StringComparison.OrdinalIgnoreCase));
+                        }
+                        if (items.Count == 0) continue;
+                        if (sel.Count == 1)
+                        {
+                            int at = items.FindIndex(Shown);
+                            if (at < 0) continue;
+                            pg.SetAttributeValue("item", at);
+                        }
+                        else
+                        {
+                            pg.SetAttributeValue("item", null);
+                            pfs[fld].SetAttributeValue("multipleItemSelectionAllowed", "1");
+                            foreach (var it in items) it.SetAttributeValue("h", Shown(it) ? null : "1");
+                        }
+                        changed = true;
+                    }
+                    if (changed) using (var s = ptp.GetStream(FileMode.Create, FileAccess.Write)) dx.Save(s);
+                }
         }
 
         /// <summary>The &lt;c&gt; element of a cell in the sheet XML; made (in order) when asked and missing.</summary>

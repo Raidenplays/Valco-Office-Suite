@@ -223,7 +223,7 @@ namespace ValcoSpreadsheets.Model
                         var charts = ChartStore.For(this).Where(c => Wb.Worksheets.Any(w => w.Name == c.Sheet)).ToList();
                         ChartIO.Write(tmp, charts, Wb);
                         var sheets = new HashSet<string>(Wb.Worksheets.Select(w => w.Name), StringComparer.OrdinalIgnoreCase);
-                        ExtrasIO.Write(tmp, Extras.DataTables.Where(d => sheets.Contains(d.Sheet)), Scenarios.Where(sc => sheets.Contains(sc.Sheet)));
+                        ExtrasIO.Write(tmp, Wb, Extras.Pivots, Extras.DataTables.Where(d => sheets.Contains(d.Sheet)), Scenarios.Where(sc => sheets.Contains(sc.Sheet)));
                         if ((fmt == BookFormat.Xlsm || fmt == BookFormat.Xltm) && VbaProject != null) Macros.Inject(tmp, VbaProject, fmt == BookFormat.Xltm);
                         break;
                 }

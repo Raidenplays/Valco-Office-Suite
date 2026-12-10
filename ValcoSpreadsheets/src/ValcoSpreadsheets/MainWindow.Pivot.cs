@@ -99,7 +99,7 @@ namespace ValcoSpreadsheets
             var pt = PivotSheet.Find(_book.Wb, p);
             if (pt == null) return;
             var src = PivotSheet.ReadSource(_book.Wb, p);
-            var spec = PivotSheet.ReadSpec(pt);
+            var spec = PivotSheet.ReadSpec(pt, p);
             _fieldList.Bind(spec, src?.Fields ?? new List<string>(), f => src == null ? PivotFunc.Sum : PivotEngine.DefaultFunc(src, f));
             _boundPivot = p.Clone();
             _fieldListStale = false;
@@ -259,7 +259,7 @@ namespace ValcoSpreadsheets
             if (pt.TargetCell.Address.RowNumber != plan.Row || pt.TargetCell.Address.ColumnNumber != plan.Col)
                 try { pt.TargetCell = ws.Cell(plan.Row, plan.Col); } catch { }
             _pivotNote = null;
-            try { pt = PivotSheet.WriteSpec(pt, plan.Spec, plan.Source); _pivotNote = PivotSheet.LastRebuild; }
+            try { pt = PivotSheet.WriteSpec(pt, plan.Spec, info); }
             catch (Exception ex)
             {
                 _pivotNote = "not updated: " + ex.Message;
@@ -299,7 +299,7 @@ namespace ValcoSpreadsheets
             {
                 var pt = PivotSheet.Find(_book.Wb, p);
                 if (pt == null) continue;
-                var plan = Plan(p, PivotSheet.ReadSpec(pt), out var err);
+                var plan = Plan(p, PivotSheet.ReadSpec(pt, p), out var err);
                 if (plan == null) errors.Add(p.Name + ": " + err); else plans.Add(plan);
             }
             if (plans.Count > 0) Change(plans.Count == 1 ? "Refresh" : "Refresh All", () => { foreach (var pl in plans) Execute(pl); }, structure: true);
@@ -320,7 +320,7 @@ namespace ValcoSpreadsheets
             info = ActivePivot;
             if (info == null) return null;
             var pt = PivotSheet.Find(_book.Wb, info);
-            return pt == null ? null : PivotSheet.ReadSpec(pt);
+            return pt == null ? null : PivotSheet.ReadSpec(pt, info);
         }
 
         // ===================================================================== commands
@@ -430,7 +430,7 @@ namespace ValcoSpreadsheets
             var problem = PivotSource.Problem(sws, rect);
             if (problem != null) { VistaDialog.Show(this, problem, "Valco Spreadsheets", MessageBoxButton.OK, DlgIcon.Warning); return; }
             var pt = PivotSheet.Find(_book.Wb, info);
-            var spec = PivotSheet.ReadSpec(pt);
+            var spec = PivotSheet.ReadSpec(pt, info);
             var data = PivotSource.Read(sws, rect);
             // fields that aren't in the new source drop out
             foreach (var f in spec.Rows.Concat(spec.Columns).Concat(spec.Filters.Select(x => x.Source)).Concat(spec.Values.Select(v => v.Source)).ToList())
@@ -485,7 +485,7 @@ namespace ValcoSpreadsheets
                 return;
             }
             var pt = PivotSheet.Find(_book.Wb, info);
-            var spec = PivotSheet.ReadSpec(pt);
+            var spec = PivotSheet.ReadSpec(pt, info);
             var src = PivotSheet.ReadSource(_book.Wb, info);
             if (src == null) return;
             var target = _book.Wb.Worksheet(loc.SourceSheet);
@@ -542,7 +542,7 @@ namespace ValcoSpreadsheets
             var info = ActivePivot;
             if (info == null) return;
             var pt = PivotSheet.Find(_book.Wb, info);
-            var spec = pt == null ? null : PivotSheet.ReadSpec(pt);
+            var spec = pt == null ? null : PivotSheet.ReadSpec(pt, info);
             m.Items.Add(RB.MI("Refresh", () => Cmd(() => RefreshPivots(new[] { info })), "IconRefresh"));
             if (spec != null)
             {
@@ -555,7 +555,7 @@ namespace ValcoSpreadsheets
                         var fn = f;
                         by.Items.Add(RB.MI(label, () => Cmd(() =>
                         {
-                            var s2 = PivotSheet.ReadSpec(PivotSheet.Find(_book.Wb, info));
+                            var s2 = PivotSheet.ReadSpec(PivotSheet.Find(_book.Wb, info), info);
                             var v = s2.Values.FirstOrDefault(x => PivotSpec.Same(x.Name, vf.Name));
                             if (v == null) return;
                             bool autoName = PivotSpec.Same(v.Name, s2.DefaultValueName(v.Func, v.Source, v));
@@ -568,7 +568,7 @@ namespace ValcoSpreadsheets
                     m.Items.Add(RB.MI("Value Field Settings...", () => Cmd(PivotFieldSettings)));
                     m.Items.Add(RB.MI("Remove \"" + vf.Name + "\"", () => Cmd(() =>
                     {
-                        var s2 = PivotSheet.ReadSpec(PivotSheet.Find(_book.Wb, info));
+                        var s2 = PivotSheet.ReadSpec(PivotSheet.Find(_book.Wb, info), info);
                         s2.Values.RemoveAll(x => PivotSpec.Same(x.Name, vf.Name));
                         ApplyPivot(info, s2, "Remove Field");
                     })));
@@ -577,7 +577,7 @@ namespace ValcoSpreadsheets
                 {
                     m.Items.Add(RB.MI("Remove \"" + field + "\"", () => Cmd(() =>
                     {
-                        var s2 = PivotSheet.ReadSpec(PivotSheet.Find(_book.Wb, info));
+                        var s2 = PivotSheet.ReadSpec(PivotSheet.Find(_book.Wb, info), info);
                         s2.Rows.RemoveAll(x => PivotSpec.Same(x, field));
                         s2.Columns.RemoveAll(x => PivotSpec.Same(x, field));
                         s2.Filters.RemoveAll(x => PivotSpec.Same(x.Source, field));

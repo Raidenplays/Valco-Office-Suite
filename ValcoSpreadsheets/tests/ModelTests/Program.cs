@@ -194,12 +194,13 @@ static class Program
         spec.GrandCols = false;
         var src = PivotSheet.ReadSource(wb, info);
         Check(src != null && src.Fields.Count == 4, "source read");
-        PivotSheet.WriteSpec(pt, spec, src);
+        spec.Filters[0].Selected = new List<string> { "2026" };
+        pt = PivotSheet.WriteSpec(pt, spec, info);
         var L = PivotEngine.Build(spec, src);
         int row = 3; if (row - L.FilterRows < 1) row = 1 + L.FilterRows;
         info.Area = PivotSheet.Render(target, L, row, 1, null);
         Eq("Year", target.Cell(info.Area.R1, 1).GetString(), "filter rendered");
-        var back = PivotSheet.ReadSpec(pt);
+        var back = PivotSheet.ReadSpec(pt, info);
         CollectionEq(spec.Rows, back.Rows, "rows read back in memory");
         CollectionEq(spec.Columns, back.Columns, "columns read back in memory");
         Eq(PivotFunc.Average, back.Values.Single().Func, "function read back in memory");
@@ -210,6 +211,7 @@ static class Program
         try
         {
             wb.SaveAs(path);
+            ExtrasIO.Write(path, wb, new[] { info }, null, null);
             var x = ExtrasIO.Read(path);
             Eq(1, x.PivotParts, "pivot part saved");
             var pi = x.Pivots.Single();
@@ -219,7 +221,8 @@ static class Program
             Eq("A1:D7", pi.SourceRect.Address, "source range in file");
             using var wb2 = new XLWorkbook(path);
             var pt2 = PivotSheet.All(wb2.Worksheet("Pivot")).Single();
-            var spec2 = PivotSheet.ReadSpec(pt2);
+            var spec2 = PivotSheet.ReadSpec(pt2, pi);
+            CollectionEq(new[] { "2026" }, spec2.Filters.Single().Selected ?? new List<string>(), "filter selection after reload");
             CollectionEq(spec.Rows, spec2.Rows, "rows after reload");
             CollectionEq(spec.Columns, spec2.Columns, "columns after reload");
             CollectionEq(new[] { "Year" }, spec2.Filters.Select(f => f.Source), "filters after reload");
@@ -230,6 +233,7 @@ static class Program
             // and it survives a second save (undo snapshots do this all the time)
             var path2 = path + "2.xlsx";
             wb2.SaveAs(path2);
+            ExtrasIO.Write(path2, wb2, new[] { pi }, null, null);
             using var wb3 = new XLWorkbook(path2);
             Eq(1, PivotSheet.All(wb3.Worksheet("Pivot")).Count(), "pivot after second save");
             File.Delete(path2);
@@ -243,6 +247,7 @@ static class Program
         var target = wb.AddWorksheet("Pivot");
         var pt = PivotSheet.Create(target, 3, 1, data.Range(1, 1, 7, 4), "PivotTable1");
         var src = PivotSource.Read(data, new CellRect(1, 1, 7, 4));
+        var info = new PivotInfo { Sheet = "Pivot", Name = "PivotTable1", SourceSheet = "Data", SourceRect = new CellRect(1, 1, 7, 4) };
         var steps = new List<PivotSpec>();
         var a = new PivotSpec(); a.Rows.Add("Region"); a.Values.Add(new PivotValueField { Source = "Sales", Func = PivotFunc.Sum, Name = "Sum of Sales" }); steps.Add(a);
         var b = a.Clone(); b.Columns.Add("Product"); b.Filters.Add(new PivotFilterField { Source = "Year" }); b.Rows.Clear(); steps.Add(b);
@@ -254,9 +259,8 @@ static class Program
         foreach (var s in steps)
         {
             n++;
-            pt = PivotSheet.WriteSpec(pt, s, src);
-            if (PivotSheet.LastRebuild != null) Console.WriteLine($"  step {n}: rebuilt ({PivotSheet.LastRebuild})");
-            var back = PivotSheet.ReadSpec(pt);
+            pt = PivotSheet.WriteSpec(pt, s, info);
+            var back = PivotSheet.ReadSpec(pt, info);
             CollectionEq(s.Rows, back.Rows, $"step {n} rows");
             CollectionEq(s.Columns, back.Columns, $"step {n} columns");
             CollectionEq(s.Filters.Select(x => x.Source), back.Filters.Select(x => x.Source), $"step {n} filters");
@@ -266,7 +270,7 @@ static class Program
             Eq(s.GrandCols, back.GrandCols, $"step {n} grand columns");
         }
         var path = Path.Combine(Path.GetTempPath(), "valco-rewrite-" + Guid.NewGuid().ToString("N") + ".xlsx");
-        try { wb.SaveAs(path); using var wb2 = new XLWorkbook(path); Eq(1, PivotSheet.All(wb2.Worksheet("Pivot")).Count(), "saves after rewrites"); }
+        try { wb.SaveAs(path); ExtrasIO.Write(path, wb, new[] { info }, null, null); using var wb2 = new XLWorkbook(path); Eq(1, PivotSheet.All(wb2.Worksheet("Pivot")).Count(), "saves after rewrites"); }
         finally { try { File.Delete(path); } catch { } }
     }
 
@@ -338,7 +342,7 @@ static class Program
         try
         {
             wb.SaveAs(path);
-            ExtrasIO.Write(path, new[] { dt }, new[] { sc });
+            ExtrasIO.Write(path, wb, null, new[] { dt }, new[] { sc });
             var x = ExtrasIO.Read(path);
             var d2 = x.DataTables.Single();
             Eq("C1:D3", d2.Range.Address, "data table range");
