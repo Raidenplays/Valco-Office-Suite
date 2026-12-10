@@ -213,7 +213,7 @@ namespace ValcoSpreadsheets
             ChangeShapes("Shape Effects", l => { arr.Glow = "C0504D"; arr.GlowSize = 8; arr.Reflection = true; arr.Bevel = 6; });
             { var dv = new System.Windows.Media.DrawingVisual(); using (var dc = dv.RenderOpen()) ShapeRenderer.Draw(dc, arr, 80, 50); }
             // drawing shapes with the mouse: a dragged rectangle, a line drawn right-to-left, a closed freeform and a scribble
-            int before = _book.Shapes.Count;
+            int shapesBefore = _book.Shapes.Count;
             BeginDrawShape("ellipse");
             ShapeDrawn("ellipse", false, new Rect(G.ColX(3) + 5, G.RowY(5) + 5, 120, 60), new List<Point>(), false);
             BeginDrawShape("line");
@@ -222,7 +222,7 @@ namespace ValcoSpreadsheets
             ShapeDrawn("freeform", false, new Rect(300, 300, 60, 80), fpts, true);
             ShapeDrawn("scribble", false, new Rect(300, 300, 60, 80), fpts.Take(3).ToList(), false);
             G.CancelDraw();
-            var drawn = _book.Shapes.Skip(before).ToList();
+            var drawn = _book.Shapes.Skip(shapesBefore).ToList();
             T(drawn.Count == 4, "four shapes drawn with the mouse (" + drawn.Count + ")");
             T(drawn.Count == 4 && Math.Abs(drawn[0].Width - 120 / G.Zoom) < 0.5, "dragged shape takes the dragged size");
             T(drawn.Count == 4 && drawn[1].FlipH && !drawn[1].FlipV, "line drawn right to left is flipped");
