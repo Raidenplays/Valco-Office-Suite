@@ -37,7 +37,13 @@ namespace ValcoSpreadsheets
             return false;
         }
 
-        void Warn(string text) => VistaDialog.Show(this, text, "Valco Spreadsheets", MessageBoxButton.OK, DlgIcon.Warning);
+        void Warn(string text)
+        {
+            // the self-test can't answer a message box: note it instead
+            if (App.SelfTesting) { _selfTestWarnings.Add(text); return; }
+            VistaDialog.Show(this, text, "Valco Spreadsheets", MessageBoxButton.OK, DlgIcon.Warning);
+        }
+        readonly List<string> _selfTestWarnings = new();
 
         // ===================================================================== Goal Seek
         void GoalSeekDialogShow()

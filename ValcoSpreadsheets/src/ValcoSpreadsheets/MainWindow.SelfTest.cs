@@ -161,7 +161,7 @@ namespace ValcoSpreadsheets
 
             // ---- auditing, watch window, icon sets, themes
             ShowSheet(dws.Position); Pump();
-            G.SelectRect(new CellRect(2, 10, 2, 10)); Pump();
+            G.SelectRect(new CellRect(1, 10, 1, 10)); Pump();
             TracePrecedents(); Pump();
             T(_traces.Arrows.Count >= 1, "Trace Precedents draws arrows (" + _traces.Arrows.Count + ")");
             RemoveArrows(null); Pump();
