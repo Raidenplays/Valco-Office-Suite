@@ -112,9 +112,11 @@ namespace ValcoSpreadsheets
             ws = _book.Wb.Worksheet(info.Sheet);
             info = _book.Extras.Pivot(info.Sheet, info.Name);
             T(V(ws, info.Area.R1, 1) == "Region", "report filter above the table (" + V(ws, info.Area.R1, 1) + ")");
+            G.Select(info.Area.R2, info.Area.C1); Pump();
+            T(ActivePivot != null, "active cell in the PivotTable before Grand Totals");
             PivotSetTotals(grandRows: false, grandCols: false);
             spec = PivotSheet.ReadSpec(PivotSheet.Find(_book.Wb, info));
-            T(!spec.GrandCols && !spec.GrandRows, "grand totals off");
+            T(!spec.GrandCols && !spec.GrandRows, $"grand totals off (rows {spec.GrandRows}, columns {spec.GrandCols})");
 
             // ---- context menu and ribbon don't throw
             G.Select(info.Area.R2, info.Area.C2); Pump();

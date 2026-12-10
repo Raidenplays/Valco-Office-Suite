@@ -190,6 +190,7 @@ static class Program
         spec.Columns.Add("Product");
         spec.Values.Add(new PivotValueField { Source = "Sales", Func = PivotFunc.Average, Name = "Average of Sales" });
         spec.GrandRows = false;
+        spec.GrandCols = false;
         var src = PivotSheet.ReadSource(wb, info);
         Check(src != null && src.Fields.Count == 4, "source read");
         PivotSheet.WriteSpec(pt, spec, src);
@@ -202,6 +203,7 @@ static class Program
         CollectionEq(spec.Columns, back.Columns, "columns read back in memory");
         Eq(PivotFunc.Average, back.Values.Single().Func, "function read back in memory");
         Eq(false, back.GrandRows, "grand rows in memory");
+        Eq(false, back.GrandCols, "grand columns in memory");
 
         var path = Path.Combine(Path.GetTempPath(), "valco-pivot-" + Guid.NewGuid().ToString("N") + ".xlsx");
         try
@@ -223,7 +225,7 @@ static class Program
             Eq("Average of Sales", spec2.Values.Single().Name, "value name after reload");
             Eq(PivotFunc.Average, spec2.Values.Single().Func, "function after reload");
             Eq(false, spec2.GrandRows, "grand rows after reload");
-            Eq(true, spec2.GrandCols, "grand columns after reload");
+            Eq(false, spec2.GrandCols, "grand columns after reload");
             // and it survives a second save (undo snapshots do this all the time)
             var path2 = path + "2.xlsx";
             wb2.SaveAs(path2);
