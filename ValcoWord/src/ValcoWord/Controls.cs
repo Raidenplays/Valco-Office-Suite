@@ -153,7 +153,7 @@ namespace ValcoWord
         readonly Image _img;
         public event Action Resized;
 
-        public ImageResizeAdorner(Image img) : base(img)
+        public ImageResizeAdorner(Image img, Func<double?> maxWidth = null) : base(img)
         {
             _img = img;
             _visuals = new VisualCollection(this);
@@ -166,6 +166,8 @@ namespace ValcoWord
                 if (w <= 0 || h <= 0) return;
                 double ratio = h / w;
                 double nw = Math.Max(16, w + e.HorizontalChange);
+                var max = maxWidth?.Invoke();
+                if (max != null) nw = Math.Min(nw, Math.Max(16, max.Value));
                 _img.Width = nw;
                 _img.Height = Math.Max(8, nw * ratio);
             };
