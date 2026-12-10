@@ -683,7 +683,7 @@ namespace ValcoWord
                 if (nav.GetPointerContext(LogicalDirection.Forward) == TextPointerContext.Text)
                 {
                     var run = nav.GetTextInRun(LogicalDirection.Forward);
-                    var segEnd = nav.GetPositionAtOffset(run.Length);
+                    var segEnd = nav.GetPositionAtOffset(run.Length) ?? end;
                     if (segEnd.CompareTo(end) > 0) segEnd = end;
                     segs.Add((nav, segEnd));
                     nav = segEnd;
@@ -694,8 +694,15 @@ namespace ValcoWord
             for (int i = segs.Count - 1; i >= 0; i--)
             {
                 var (s, e) = segs[i];
+                if (s.CompareTo(e) >= 0) continue;
                 if (IsRev(s, false, out _)) continue;
-                if (IsRev(s, true, out var ins) && ((RevInfo)ins.Tag).Author == ReviewerName) { new TextRange(s, e).Text = ""; if (Spans.Text(ins).Length == 0) ins.SiblingInlines.Remove(ins); continue; }
+                if (IsRev(s, true, out var ins) && ((RevInfo)ins.Tag).Author == ReviewerName)
+                {
+                    new TextRange(s, e).Text = "";
+                    // WPF often removes the emptied span by itself, leaving it with no parent.
+                    if (ins.Parent != null && ins.SiblingInlines != null && Spans.Text(ins).Length == 0) ins.SiblingInlines.Remove(ins);
+                    continue;
+                }
                 if (s.Paragraph == null || s.Paragraph != e.Paragraph) continue;
                 var span = new Span(s, e) { Tag = new RevInfo { Insert = false, Author = ReviewerName, Date = DateTime.Now } };
                 StyleRevision(span);
