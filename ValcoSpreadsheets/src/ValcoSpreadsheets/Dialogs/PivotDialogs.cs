@@ -195,7 +195,8 @@ namespace ValcoSpreadsheets
             var root = new DockPanel { Margin = new Thickness(6, 4, 6, 6) };
 
             var head = new DockPanel { Margin = new Thickness(0, 0, 0, 6) };
-            var close = new Button { Style = (Style)Application.Current.FindResource("FmtButton"), ToolTip = "Close", Padding = new Thickness(3), Content = new System.Windows.Shapes.Path { Data = Geometry.Parse("M0,0 L7,7 M7,0 L0,7"), StrokeThickness = 1.4, Stroke = Brushes.DimGray } };
+            var close = new Button { Style = (Style)Application.Current.FindResource("FmtButton"), ToolTip = "Close", Padding = new Thickness(3), Content = new System.Windows.Shapes.Path { Data = Geometry.Parse("M0,0 L7,7 M7,0 L0,7"), StrokeThickness = 1.4 } };
+            ((System.Windows.Shapes.Path)close.Content).SetResourceReference(System.Windows.Shapes.Shape.StrokeProperty, "Rb.Text");
             close.Click += (s, e) => Closed?.Invoke();
             DockPanel.SetDock(close, Dock.Right);
             head.Children.Add(close);
@@ -226,10 +227,11 @@ namespace ValcoSpreadsheets
                 _zones[z] = panel;
                 var box = new Border
                 {
-                    BorderThickness = new Thickness(1), BorderBrush = new SolidColorBrush(Color.FromRgb(0xA5, 0xB9, 0xD5)), Background = Brushes.White,
+                    BorderThickness = new Thickness(1),
                     Margin = new Thickness(c == 0 ? 0 : 3, 0, c == 0 ? 3 : 0, 0),
                     Child = new ScrollViewer { Content = panel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto }, AllowDrop = true, Tag = z
                 };
+                Field(box);
                 box.DragOver += (s, e) => { e.Effects = e.Data.GetDataPresent(DragFormat) ? DragDropEffects.Move : DragDropEffects.None; e.Handled = true; };
                 box.Drop += (s, e) => DropOn(z, panel, e);
                 var dock = new DockPanel { Margin = new Thickness(0, r == 0 ? 0 : 4, 0, 0) };
@@ -261,9 +263,10 @@ namespace ValcoSpreadsheets
             root.Children.Add(fh);
             var fieldBox = new Border
             {
-                BorderThickness = new Thickness(1), BorderBrush = new SolidColorBrush(Color.FromRgb(0xA5, 0xB9, 0xD5)), Background = Brushes.White, AllowDrop = true,
+                BorderThickness = new Thickness(1), AllowDrop = true,
                 Child = new ScrollViewer { Content = _fieldPanel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Padding = new Thickness(3) }
             };
+            Field(fieldBox);
             // dragging a field out of an area back to the list removes it, like Excel
             fieldBox.DragOver += (s, e) => { e.Effects = e.Data.GetDataPresent(DragFormat) ? DragDropEffects.Move : DragDropEffects.None; e.Handled = true; };
             fieldBox.Drop += (s, e) =>
@@ -276,6 +279,13 @@ namespace ValcoSpreadsheets
             };
             root.Children.Add(fieldBox);
             Child = root;
+        }
+
+        /// <summary>The list boxes follow the colour scheme like the ribbon's fields.</summary>
+        static void Field(Border b)
+        {
+            b.SetResourceReference(BackgroundProperty, "Rb.Field");
+            b.SetResourceReference(BorderBrushProperty, "Rb.FieldBorder");
         }
 
         static TextBlock Text(string t, bool bold)
@@ -305,6 +315,7 @@ namespace ValcoSpreadsheets
                 if (string.IsNullOrEmpty(f)) continue;
                 var used = _spec.Uses(f);
                 var cb = new CheckBox { Content = f, IsChecked = used, Margin = new Thickness(0, 1, 0, 1), FontWeight = used ? FontWeights.Bold : FontWeights.Normal };
+                cb.SetResourceReference(Control.ForegroundProperty, "Rb.FieldText");
                 string field = f;
                 cb.Click += (s, e) =>
                 {

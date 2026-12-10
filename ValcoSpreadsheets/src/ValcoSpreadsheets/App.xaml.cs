@@ -35,8 +35,10 @@ namespace ValcoSpreadsheets
             DispatcherUnhandledException += (s, a) =>
             {
                 a.Handled = true;
-                try { VistaDialog.Error(Current?.MainWindow, a.Exception.Message, "Something went wrong"); } catch { }
+                var where = LogError(a.Exception);
+                try { VistaDialog.Error(Current?.MainWindow, a.Exception.Message + (where.Length > 0 ? "\n\nWhere: " + where : "") + "\n\nDetails are saved in %APPDATA%\\Valco\\Spreadsheets\\errors.log.", "Something went wrong"); } catch { }
             };
+            AppDomain.CurrentDomain.UnhandledException += (s, a) => { if (a.ExceptionObject is Exception ex) LogError(ex); };
             Settings.Load();
             ShutdownMode = ShutdownMode.OnLastWindowClose;
 
@@ -70,6 +72,23 @@ namespace ValcoSpreadsheets
             MainWindow = first;
             if (recovered.Count > 0)
                 VistaDialog.Show(first, $"Valco Spreadsheets recovered {recovered.Count} workbook(s) from the last time it closed unexpectedly. Save the ones you want to keep.", "Document Recovery", MessageBoxButton.OK, DlgIcon.Info);
+        }
+
+        /// <summary>Appends the error to %APPDATA%\Valco\Spreadsheets\errors.log (like Valco Word) and returns the app methods it came from.</summary>
+        public static string LogError(Exception ex)
+        {
+            string where = "";
+            try
+            {
+                var frames = (ex.StackTrace ?? "").Split('\n').Select(l => l.Trim()).Where(l => l.Contains("ValcoSpreadsheets.") || l.Contains("Valco.UI.")).Take(3)
+                    .Select(l => System.Text.RegularExpressions.Regex.Replace(l, @"^at |\(.*$| in .*$", "").Trim());
+                where = string.Join("\n", frames);
+                var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Valco", "Spreadsheets");
+                Directory.CreateDirectory(dir);
+                File.AppendAllText(Path.Combine(dir, "errors.log"), $"==== {DateTime.Now:yyyy-MM-dd HH:mm:ss} {typeof(App).Assembly.GetName().Version}\n{ex}\n\n");
+            }
+            catch { }
+            return where;
         }
 
         static System.Collections.Generic.List<string> Recovered()

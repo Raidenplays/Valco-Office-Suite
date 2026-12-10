@@ -684,6 +684,21 @@ namespace ValcoSpreadsheets.Grid
                 var (frac, barColor) = cfr.DataBar.Value;
                 var br = new LinearGradientBrush(barColor, Color.FromArgb(0x30, barColor.R, barColor.G, barColor.B), 0);
                 dc.DrawRectangle(br, null, new Rect(cell.X + 1, cell.Y + 2, Math.Max(0, (cell.Width - 3) * frac), cell.Height - 4));
+                if (cfr.BarOnly) return;
+            }
+            if (cfr.Icon.HasValue)
+            {
+                // the icon sits at the left of the cell, like Excel; the value keeps its own alignment
+                double sz = Math.Min(cell.Height - 3, 16 * Zoom);
+                if (sz > 3)
+                {
+                    var ir = new Rect(cell.X + 2 * Zoom, cell.Y + (cell.Height - sz) / 2, sz, sz);
+                    dc.PushClip(new RectangleGeometry(cell));
+                    IconSets.Draw(dc, cfr.Icon.Value.Style, cfr.Icon.Value.Index, ir);
+                    dc.Pop();
+                    if (cfr.IconOnly) return;
+                    if (h == XLAlignmentHorizontalValues.Left) pad += sz + 2 * Zoom;
+                }
             }
 
             var ft = new FormattedText(text, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, face, sizePx, B(fontColor), dip);
@@ -1552,7 +1567,7 @@ namespace ValcoSpreadsheets.Grid
     /// <summary>Evaluates the common conditional formats (cell value rules, colour scales, data bars) for drawing.</summary>
     public class CondFormatCache
     {
-        public struct Result { public Color? Fill, Font; public bool Bold; public (double, Color)? DataBar; }
+        public struct Result { public Color? Fill, Font; public bool Bold; public (double, Color)? DataBar; public bool BarOnly; public (XLIconSetStyle Style, int Index)? Icon; public bool IconOnly; }
         readonly IXLWorksheet _ws;
         readonly XLWorkbook _wb;
         readonly List<(CellRect Range, IXLConditionalFormat Cf)> _list = new();
@@ -1638,6 +1653,14 @@ namespace ValcoSpreadsheets.Grid
                                 double frac = max > min ? (num.Value - min) / (max - min) : 1;
                                 var color = XlColors.ToWpf(cf.Colors.Values.FirstOrDefault(), _wb) ?? Color.FromRgb(0x63, 0x8E, 0xC6);
                                 res.DataBar = (Math.Clamp(0.1 + frac * 0.9, 0, 1), color);
+                                try { res.BarOnly = cf.ShowBarOnly; } catch { }
+                            }
+                            break;
+                        case XLConditionalFormatType.IconSet:
+                            if (num.HasValue)
+                            {
+                                int idx = IconIndex(cf, range, num.Value);
+                                if (idx >= 0) { res.Icon = (cf.IconSetStyle, idx); res.IconOnly = cf.ShowIconOnly; }
                             }
                             break;
                     }
@@ -1648,6 +1671,50 @@ namespace ValcoSpreadsheets.Grid
         }
 
         static string Strip(string s) => s.Trim('"');
+
+        /// <summary>Which icon of the set a value gets: the last threshold it reaches (thresholds are numbers, percents, percentiles or formulas).</summary>
+        int IconIndex(IXLConditionalFormat cf, CellRect range, double n)
+        {
+            int count = IconSets.Count(cf.IconSetStyle);
+            var keys = cf.Values.Keys.OrderBy(k => k).ToList();
+            var nums = new List<double>();
+            foreach (var c in _ws.Range(range.R1, range.C1, range.R2, range.C2).CellsUsed()) { try { var v = c.Value; if (v.IsNumber) nums.Add(v.GetNumber()); } catch { } }
+            if (nums.Count == 0) return -1;
+            nums.Sort();
+            double min = nums[0], max = nums[^1];
+            int idx = 0;
+            // the first threshold is the bottom of the set; the others decide
+            for (int i = 1; i < keys.Count && i < count; i++)
+            {
+                int k = keys[i];
+                var raw = Strip(cf.Values[k]?.Value ?? "0");
+                if (raw.StartsWith("=")) raw = raw.Substring(1);
+                double t;
+                if (!double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out t))
+                {
+                    try { var ev = _ws.Evaluate(raw); t = ev.IsNumber ? ev.GetNumber() : 0; } catch { t = 0; }
+                }
+                var type = cf.ContentTypes.TryGetValue(k, out var ct) ? ct : XLCFContentType.Percent;
+                double threshold = type switch
+                {
+                    XLCFContentType.Percent => min + (max - min) * t / 100,
+                    XLCFContentType.Percentile => Percentile(nums, t / 100),
+                    _ => t
+                };
+                var op = cf.IconSetOperators.TryGetValue(k, out var o) ? o : XLCFIconSetOperator.EqualOrGreaterThan;
+                if (op == XLCFIconSetOperator.GreaterThan ? n > threshold : n >= threshold - 1e-12) idx = i;
+            }
+            if (cf.ReverseIconOrder) idx = count - 1 - idx;
+            return idx;
+        }
+
+        static double Percentile(List<double> sorted, double p)
+        {
+            if (sorted.Count == 1) return sorted[0];
+            double pos = Math.Clamp(p, 0, 1) * (sorted.Count - 1);
+            int lo = (int)Math.Floor(pos); int hi = Math.Min(sorted.Count - 1, lo + 1);
+            return sorted[lo] + (sorted[hi] - sorted[lo]) * (pos - lo);
+        }
 
         bool CellIs(IXLConditionalFormat cf, XLCellValue v, double? num)
         {

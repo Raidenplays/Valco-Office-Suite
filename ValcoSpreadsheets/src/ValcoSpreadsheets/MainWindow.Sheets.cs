@@ -20,7 +20,7 @@ namespace ValcoSpreadsheets
         {
             Button Nav(string geo, string tip, Action a)
             {
-                var b = new Button { Style = (Style)FindResource("FmtButton"), Height = 18, MinWidth = 16, Width = 16, Padding = new Thickness(0), ToolTip = tip, Content = new Path { Data = Geometry.Parse(geo), Fill = new SolidColorBrush(Color.FromRgb(0x3B, 0x5A, 0x86)) } };
+                var b = new Button { Style = (Style)FindResource("FmtButton"), Height = 18, MinWidth = 16, Width = 16, Padding = new Thickness(0), ToolTip = tip, Content = new Path { Data = Geometry.Parse(geo), Fill = Themed("Grid.HeaderText", Color.FromRgb(0x3B, 0x5A, 0x86)) } };
                 b.Click += (s, e) => a();
                 return b;
             }
@@ -50,12 +50,17 @@ namespace ValcoSpreadsheets
             }), System.Windows.Threading.DispatcherPriority.Loaded);
         }
 
+        /// <summary>A brush from the current colour scheme, or the Office 2007 blue default.</summary>
+        static Brush Themed(string key, Color fallback) => Application.Current?.TryFindResource(key) as Brush ?? new SolidColorBrush(fallback);
+
         FrameworkElement SheetTab(IXLWorksheet ws, bool active)
         {
             Color? tabColor = null;
             try { if (ws.TabColor != null && ws.TabColor.HasValue) tabColor = XlColors.ToWpf(ws.TabColor, _book.Wb); } catch { }
-            var label = new TextBlock { Text = ws.Name, Margin = new Thickness(10, 1, 10, 2), FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal, Foreground = new SolidColorBrush(Color.FromRgb(0x1E, 0x2E, 0x45)) };
-            Brush bg = active ? Brushes.White : (Brush)new LinearGradientBrush(Color.FromRgb(0xF4, 0xF7, 0xFB), Color.FromRgb(0xD8, 0xE3, 0xF1), 90);
+            var label = new TextBlock { Text = ws.Name, Margin = new Thickness(10, 1, 10, 2), FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal, Foreground = active ? Themed("Rb.FieldText", Color.FromRgb(0x1E, 0x2E, 0x45)) : Themed("Grid.HeaderText", Color.FromRgb(0x1E, 0x2E, 0x45)) };
+            // the tabs follow the colour scheme: the active one is a field, the others look like the headers
+            Brush bg = active ? Themed("Rb.Field", Colors.White)
+                : Application.Current?.TryFindResource("Grid.Header") as Brush ?? new LinearGradientBrush(Color.FromRgb(0xF4, 0xF7, 0xFB), Color.FromRgb(0xD8, 0xE3, 0xF1), 90);
             if (tabColor.HasValue)
             {
                 if (active) bg = new LinearGradientBrush(new GradientStopCollection { new GradientStop(Colors.White, 0), new GradientStop(Colors.White, 0.6), new GradientStop(tabColor.Value, 1) }, 90);
@@ -63,7 +68,7 @@ namespace ValcoSpreadsheets
             }
             var shape = new Border
             {
-                Child = label, Background = bg, BorderBrush = new SolidColorBrush(Color.FromRgb(0x8D, 0xA6, 0xC7)), BorderThickness = new Thickness(1, 0, 1, 1),
+                Child = label, Background = bg, BorderBrush = Themed("ChromeLine", Color.FromRgb(0x8D, 0xA6, 0xC7)), BorderThickness = new Thickness(1, 0, 1, 1),
                 CornerRadius = new CornerRadius(0, 0, 4, 4), Margin = new Thickness(active ? 0 : 1, active ? -1 : 0, 0, 0), Height = active ? 19 : 17, VerticalAlignment = VerticalAlignment.Top,
                 Tag = ws.Position, Cursor = Cursors.Arrow, ToolTip = active ? null : ws.Name,
             };

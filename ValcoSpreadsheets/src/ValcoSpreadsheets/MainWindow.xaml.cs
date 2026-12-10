@@ -113,6 +113,8 @@ namespace ValcoSpreadsheets
             FormulaBox.TextChanged += FormulaBox_TextChanged;
             FormulaBox.PreviewKeyDown += FormulaBox_PreviewKeyDown;
             NameBox.KeyDown += NameBox_KeyDown;
+            Valco.UI.ChromeTheme.Field(NameBox);
+            Valco.UI.OfficeTheme.Changed += () => Dispatcher.BeginInvoke(new Action(() => BuildTabs()));
             NameBox.DropDownOpened += (s, e) => NameBox.ItemsSource = _book.Wb.DefinedNames.Select(n => n.Name).Concat(WS.DefinedNames.Select(n => n.Name)).Distinct().OrderBy(n => n).ToList();
             NameBox.SelectionChanged += (s, e) => { if (NameBox.SelectedItem is string n && NameBox.IsDropDownOpen) GoToName(n); };
             _book.Undo.StackChanged += UpdateUndoButtons;
