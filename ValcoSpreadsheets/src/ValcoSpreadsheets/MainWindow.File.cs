@@ -45,7 +45,7 @@ namespace ValcoSpreadsheets
                 var w = new MainWindow(b);
                 w.Show();
             }
-            catch (Exception ex) { VistaDialog.Error(this, ex.Message, "Valco Spreadsheets cannot open the file."); }
+            catch (Exception ex) { App.LogError(ex); VistaDialog.Error(this, ex.Message, "Valco Spreadsheets cannot open the file."); }
         }
 
         void OpenFile()
@@ -175,7 +175,8 @@ namespace ValcoSpreadsheets
             catch (Exception ex)
             {
                 Mouse.OverrideCursor = null;
-                VistaDialog.Error(this, $"Your changes could not be saved to '{Path.GetFileName(path)}'.\n\n{ex.Message}", "Valco Spreadsheets");
+                var where = App.LogError(ex);
+                VistaDialog.Error(this, $"Your changes could not be saved to '{Path.GetFileName(path)}'.\n\n{ex.Message}" + (string.IsNullOrEmpty(where) ? "" : "\n\nWhere: " + where.Replace("\n", ", ")), "Valco Spreadsheets");
                 return false;
             }
             finally { Mouse.OverrideCursor = null; }

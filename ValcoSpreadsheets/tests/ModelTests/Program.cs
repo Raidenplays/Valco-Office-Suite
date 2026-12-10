@@ -37,6 +37,7 @@ static class Program
             ("formula references", AuditRefs),
             ("trace precedents and dependents", AuditTrace),
             ("watches saved and read", WatchRoundTrip),
+            ("filtered sheet saves after its columns were looked at", FilterSave),
         };
         foreach (var (name, t) in tests)
         {
@@ -482,5 +483,32 @@ static class Program
             Eq(XLPivotTableTheme.PivotStyleMedium9, PivotSheet.All(wb2.Worksheet("Pivot")).Single().Theme, "style after reload");
         }
         finally { try { File.Delete(path); } catch { } }
+    }
+
+    static void FilterSave()
+    {
+        using var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet("DVDs");
+        ws.Cell(1, 1).Value = "Title"; ws.Cell(1, 2).Value = "Genre"; ws.Cell(1, 3).Value = "Year";
+        string[] g = { "Drama", "Comedy", "Horror" };
+        for (int r = 2; r <= 10; r++) { ws.Cell(r, 1).Value = "Movie " + r; ws.Cell(r, 2).Value = g[r % 3]; ws.Cell(r, 3).Value = 1990 + r; }
+        ws.Range("A1:C10").SetAutoFilter();
+        // what drawing the filter buttons and opening a dropdown used to do: ask for columns without filtering them
+        _ = ws.AutoFilter.Column(1).FilterType;
+        _ = ws.AutoFilter.Column(3).FilterType;
+        ws.AutoFilter.Column(2).AddFilter("Drama");
+        Eq(XLFilterType.Regular, FilterFix.TypeOf(ws.AutoFilter, 2), "filtered column type");
+        Eq(XLFilterType.None, FilterFix.TypeOf(ws.AutoFilter, 3), "empty column type");
+        bool threw = false;
+        try { using var probe = new MemoryStream(); wb.SaveAs(probe); } catch (NotSupportedException) { threw = true; }
+        Check(threw, "ClosedXML still throws on an empty filter column (if not, FilterFix may be unneeded)");
+        FilterFix.Prune(wb);
+        var ms = new MemoryStream();
+        Exception err = null;
+        try { wb.SaveAs(ms); } catch (Exception e) { err = e; }
+        Check(err == null, "saves after Prune: " + err?.Message);
+        ms.Position = 0;
+        using var wb2 = new XLWorkbook(ms);
+        Eq(XLFilterType.Regular, FilterFix.TypeOf(wb2.Worksheet(1).AutoFilter, 2), "filter kept after save");
     }
 }

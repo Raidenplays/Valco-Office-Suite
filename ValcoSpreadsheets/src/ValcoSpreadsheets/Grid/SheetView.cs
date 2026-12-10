@@ -1117,7 +1117,7 @@ namespace ValcoSpreadsheets.Grid
                 if (!visCols.Contains(c)) continue;
                 var r = FilterButtonRect(fr.Value.R1, c);
                 bool active = false;
-                try { active = ws.AutoFilter.Column(c - fr.Value.C1 + 1).FilterType != XLFilterType.None; } catch { }
+                try { active = FilterFix.TypeOf(ws.AutoFilter, c - fr.Value.C1 + 1) != XLFilterType.None; } catch { }
                 dc.DrawRoundedRectangle(new LinearGradientBrush(Colors.White, Color.FromRgb(0xDD, 0xE6, 0xF2), 90), new Pen(new SolidColorBrush(Color.FromRgb(0x8C, 0xA3, 0xC0)), 1), r, 1.5, 1.5);
                 var g = new StreamGeometry();
                 using (var gc = g.Open())
