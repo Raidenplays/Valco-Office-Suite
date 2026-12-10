@@ -103,6 +103,7 @@ namespace ValcoSpreadsheets
 
         void SyncViewButtons()
         {
+            if (CkRuler != null) CkRuler.IsEnabled = _viewMode == SheetViewMode.PageLayout;
             if (ViewButtons == null) return;
             for (int i = 0; i < ViewButtons.Children.Count; i++)
                 if (ViewButtons.Children[i] is ToggleButton b) b.IsChecked = i == (int)_viewMode;
@@ -134,6 +135,22 @@ namespace ValcoSpreadsheets
         }
 
         /// <summary>Header/footer typed on the page: part 0 left, 1 center, 2 right.</summary>
+        /// <summary>Called when a margin is dragged on a Page Layout ruler. side: 0 top, 1 bottom, 2 left, 3 right; inches.</summary>
+        internal void PageSetMargin(int side, double inches)
+        {
+            inches = Math.Round(Math.Max(0, inches) * 100) / 100;
+            PageChange(p =>
+            {
+                switch (side)
+                {
+                    case 0: p.Margins.Top = inches; break;
+                    case 1: p.Margins.Bottom = inches; break;
+                    case 2: p.Margins.Left = inches; break;
+                    default: p.Margins.Right = inches; break;
+                }
+            });
+        }
+
         internal void PageSetHeaderFooter(bool header, int part, string text)
         {
             Change(header ? "Header" : "Footer", () =>
@@ -211,7 +228,23 @@ namespace ValcoSpreadsheets
                 var frame = new Border { Child = page, BorderBrush = new SolidColorBrush(Color.FromRgb(0x8A, 0x9A, 0xB2)), BorderThickness = new Thickness(1), HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 0, 0, 18) };
                 frame.Effect = new System.Windows.Media.Effects.DropShadowEffect { ShadowDepth = 2, Opacity = 0.35, BlurRadius = 4 };
                 page.Margin = new Thickness(0);
-                _pages.Children.Add(frame);
+                if (Settings.Current.ShowRuler)
+                {
+                    frame.Margin = new Thickness(0);
+                    var holder = new System.Windows.Controls.Grid { HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 0, 0, 18) };
+                    holder.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                    holder.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                    holder.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                    holder.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                    var top = new PageRuler(_w, _setup, true, zoom) { Margin = new Thickness(1, 0, 1, 2) };
+                    var side = new PageRuler(_w, _setup, false, zoom) { Margin = new Thickness(0, 1, 2, 1) };
+                    System.Windows.Controls.Grid.SetColumn(top, 1);
+                    System.Windows.Controls.Grid.SetRow(side, 1);
+                    System.Windows.Controls.Grid.SetRow(frame, 1); System.Windows.Controls.Grid.SetColumn(frame, 1);
+                    holder.Children.Add(top); holder.Children.Add(side); holder.Children.Add(frame);
+                    _pages.Children.Add(holder);
+                }
+                else _pages.Children.Add(frame);
                 AddHeaderFooterZones(overlay, i);
                 var idx = i;
                 overlay.MouseLeftButtonDown += (s, e) => PageClick(idx, e);
@@ -346,6 +379,129 @@ namespace ValcoSpreadsheets
             _w.PageSelect(Math.Max(1, r + dr), Math.Max(1, c + dc), Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) && e.Key != Key.Enter && e.Key != Key.Tab);
             ShowSelection();
             e.Handled = true;
+        }
+    }
+
+    /// <summary>
+    /// The inch ruler above (horizontal) or beside (vertical) each page in Page Layout view. The margins are shaded;
+    /// drag a margin edge to change it, like Excel 2007.
+    /// </summary>
+    public class PageRuler : FrameworkElement
+    {
+        public const double Thick = 18;
+        readonly MainWindow _w;
+        readonly PrintSetup _s;
+        readonly bool _horz;
+        readonly double _zoom;
+        int _drag = -1;          // margin side being dragged
+        double _dragAt;          // its position in page pixels while dragging
+
+        public PageRuler(MainWindow w, PrintSetup s, bool horizontal, double zoom)
+        {
+            _w = w; _s = s; _horz = horizontal; _zoom = zoom;
+            if (horizontal) { Width = s.PageW * zoom; Height = Thick; }
+            else { Width = Thick; Height = s.PageH * zoom; }
+            ToolTip = horizontal ? "Drag the edge of the shaded area to change the left or right margin." : "Drag the edge of the shaded area to change the top or bottom margin.";
+        }
+
+        double Length => _horz ? _s.PageW : _s.PageH;
+        double Near => (_horz ? _s.Left : _s.Top) * 96;
+        double Far => Length - (_horz ? _s.Right : _s.Bottom) * 96;
+        int NearSide => _horz ? 2 : 0;
+        int FarSide => _horz ? 3 : 1;
+
+        protected override void OnRender(DrawingContext dc)
+        {
+            double len = Length * _zoom;
+            double near = (_drag == NearSide ? _dragAt : Near) * _zoom, far = (_drag == FarSide ? _dragAt : Far) * _zoom;
+            Rect R(double a, double b) => _horz ? new Rect(a, 0, Math.Max(0, b - a), Thick) : new Rect(0, a, Thick, Math.Max(0, b - a));
+            var margin = new SolidColorBrush(Color.FromRgb(0xC5, 0xD3, 0xE6));
+            var body = Brushes.White;
+            var line = new Pen(new SolidColorBrush(Color.FromRgb(0x8A, 0x9A, 0xB2)), 1);
+            dc.DrawRectangle(margin, null, R(0, near));
+            dc.DrawRectangle(body, null, R(near, far));
+            dc.DrawRectangle(margin, null, R(far, len));
+            dc.DrawRectangle(null, line, R(0, len));
+            // ticks from the left/top margin, like Excel: numbers at each inch, ticks at 1/8"
+            var tick = new Pen(new SolidColorBrush(Color.FromRgb(0x50, 0x50, 0x50)), 1);
+            var face = new Typeface("Segoe UI");
+            double step = 96 / 8.0 * _zoom;
+            for (int sign = -1; sign <= 1; sign += 2)
+            {
+                for (int i = sign > 0 ? 1 : 1; ; i++)
+                {
+                    double pos = near + sign * i * step;
+                    if (pos < 0 || pos > len) break;
+                    double size = i % 8 == 0 ? 0 : i % 4 == 0 ? 6 : i % 2 == 0 ? 4 : 2;
+                    if (size == 0)
+                    {
+                        var ft = new FormattedText((i / 8).ToString(), System.Globalization.CultureInfo.CurrentCulture, FlowDirection.LeftToRight, face, 9, Brushes.Black, 1.0);
+                        if (_horz) dc.DrawText(ft, new Point(pos - ft.Width / 2, (Thick - ft.Height) / 2));
+                        else dc.DrawText(ft, new Point((Thick - ft.Width) / 2, pos - ft.Height / 2));
+                        continue;
+                    }
+                    if (_horz) dc.DrawLine(tick, new Point(pos + 0.5, Thick / 2 - size / 2), new Point(pos + 0.5, Thick / 2 + size / 2));
+                    else dc.DrawLine(tick, new Point(Thick / 2 - size / 2, pos + 0.5), new Point(Thick / 2 + size / 2, pos + 0.5));
+                }
+            }
+            if (_drag >= 0)
+            {
+                var guide = new Pen(Brushes.Black, 1) { DashStyle = DashStyles.Dash };
+                double at = _dragAt * _zoom;
+                if (_horz) dc.DrawLine(guide, new Point(at, 0), new Point(at, Thick)); else dc.DrawLine(guide, new Point(0, at), new Point(Thick, at));
+            }
+        }
+
+        double Pos(MouseEventArgs e) { var p = e.GetPosition(this); return (_horz ? p.X : p.Y) / _zoom; }
+
+        int SideAt(double pos)
+        {
+            double tol = 4 / _zoom;
+            if (Math.Abs(pos - Near) <= tol) return NearSide;
+            if (Math.Abs(pos - Far) <= tol) return FarSide;
+            return -1;
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+            double pos = Pos(e);
+            if (_drag >= 0)
+            {
+                double min = _drag == NearSide ? 0 : Near + 24, max = _drag == NearSide ? Far - 24 : Length;
+                _dragAt = Math.Clamp(pos, min, max);
+                InvalidateVisual();
+                return;
+            }
+            Cursor = SideAt(pos) >= 0 ? (_horz ? Cursors.SizeWE : Cursors.SizeNS) : null;
+        }
+
+        protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
+        {
+            base.OnMouseLeftButtonDown(e);
+            double pos = Pos(e);
+            int side = SideAt(pos);
+            if (side < 0) return;
+            _drag = side; _dragAt = side == NearSide ? Near : Far;
+            CaptureMouse();
+            e.Handled = true;
+        }
+
+        protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
+        {
+            base.OnMouseLeftButtonUp(e);
+            if (_drag < 0) return;
+            int side = _drag; _drag = -1;
+            ReleaseMouseCapture();
+            double inches = side == NearSide ? _dragAt / 96 : (Length - _dragAt) / 96;
+            InvalidateVisual();
+            _w.PageSetMargin(side, inches);
+        }
+
+        protected override void OnLostMouseCapture(MouseEventArgs e)
+        {
+            base.OnLostMouseCapture(e);
+            if (_drag >= 0) { _drag = -1; InvalidateVisual(); }
         }
     }
 }

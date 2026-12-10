@@ -19,6 +19,7 @@ namespace ValcoSpreadsheets
         public bool FillHandle { get; set; } = true;
         public bool AutoComplete { get; set; } = true;
         public bool ShowFormulaBar { get; set; } = true;
+        public bool ShowRuler { get; set; } = true;
         public bool ShowStatusBar { get; set; } = true;
         public bool AutoRecover { get; set; } = true;
         public int AutoRecoverMinutes { get; set; } = 10;

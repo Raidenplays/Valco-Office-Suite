@@ -23,7 +23,7 @@ namespace ValcoSpreadsheets
         ValcoTitleBar _title;
         ComboBox CbFont, CbSize, CbNumFmt;
         ToggleButton TbBold, TbItalic, TbUnderline, TbLeft, TbCenter, TbRight, TbTop, TbMiddle, TbBottom, TbWrap;
-        CheckBox CkGridView, CkGridPrint, CkHeadView, CkHeadPrint, CkGridlines2, CkFormulaBar, CkHeadings2;
+        CheckBox CkGridView, CkGridPrint, CkHeadView, CkHeadPrint, CkGridlines2, CkFormulaBar, CkHeadings2, CkRuler;
         Rectangle FontColorSwatch, FillColorSwatch;
         Color _fontColor = Color.FromRgb(0xFF, 0x00, 0x00), _fillColor = Color.FromRgb(0xFF, 0xFF, 0x00);
         FrameworkElement _fontColorBtn, _fillColorBtn, _bordersBtn;
@@ -317,6 +317,7 @@ namespace ValcoSpreadsheets
                         RB.Small("IconPreviewResults", "Evaluate Formula", EvaluateFormulaDialog, "Evaluate each part of the formula to see its value.")),
                     RB.Large("IconWatchWindow", "Watch\nWindow", ShowWatchWindow, "Monitor the values of certain cells as changes are made to the sheet.")))
                 .Add(RB.Group("Calculation", null,
+                    RB.Large("IconCalcOptions", "Calculation\nOptions", null, "Specify when formulas and data tables are calculated.", CalcOptionsMenu),
                     RB.Large("IconCalcNow", "Calculate\nNow", CalculateNow, "Calculate the entire workbook now. (F9)")));
 
             // ---------------- Data ----------------
@@ -359,6 +360,8 @@ namespace ValcoSpreadsheets
             // ---------------- View ----------------
             CkGridlines2 = Check("Gridlines", b => { WS.ShowGridLines = b; _book.RaiseChanged(); G.Redraw(); SyncSheetToggles(); });
             CkFormulaBar = Check("Formula Bar", b => { Settings.Current.ShowFormulaBar = b; Settings.Save(); FormulaBar.Visibility = b ? Visibility.Visible : Visibility.Collapsed; });
+            CkRuler = Check("Ruler", b => { Settings.Current.ShowRuler = b; Settings.Save(); _pageLayout?.QueueRebuild(); });
+            CkRuler.ToolTip = "View the rulers in Page Layout view, and drag the shaded margins on them to change the page margins.";
             CkHeadings2 = Check("Headings", b => { G.ShowHeadings = b; WS.ShowRowColHeaders = b; G.Relayout(); SyncSheetToggles(); });
             var view = new RibbonTab("View")
                 .Add(RB.Group("Workbook Views", null,
@@ -367,7 +370,7 @@ namespace ValcoSpreadsheets
                     RB.Large("IconPageBreakPreview", "Page Break\nPreview", () => SetViewMode(SheetViewMode.PageBreakPreview), "View a preview of where pages will break when the document is printed."),
                     RB.Large("IconPreview", "Print\nPreview", PrintPreview, "See how the sheet will look when printed."),
                     RB.Large("IconFullScreen", "Full\nScreen", ToggleFullScreen, "View the document in Full Screen Mode.")))
-                .Add(RB.Group("Show/Hide", null, RB.Stack(CkGridlines2, CkFormulaBar, CkHeadings2)))
+                .Add(RB.Group("Show/Hide", null, RB.Stack(CkRuler, CkGridlines2, CkFormulaBar), RB.Stack(CkHeadings2)))
                 .Add(RB.Group("Zoom", null,
                     RB.Large("IconZoom", "Zoom", ZoomDialog, "Open the Zoom dialog box to specify the zoom level of the document."),
                     RB.Large("IconOnePage", "100%", () => SetZoom(1), "Zoom the document to 100% of the normal size."),
@@ -480,6 +483,8 @@ namespace ValcoSpreadsheets
             CkHeadView.IsChecked = CkHeadings2.IsChecked = heads;
             CkHeadPrint.IsChecked = WS.PageSetup.ShowRowAndColumnHeadings;
             CkFormulaBar.IsChecked = Settings.Current.ShowFormulaBar;
+            CkRuler.IsChecked = Settings.Current.ShowRuler;
+            CkRuler.IsEnabled = _viewMode == SheetViewMode.PageLayout;
         }
 
         // ===================================================================== Valco menu

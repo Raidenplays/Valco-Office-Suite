@@ -129,6 +129,45 @@ namespace ValcoSpreadsheets
         void ShapeOutlineColor(FrameworkElement at) => ColorPicker.Show(at, "No Outline", c => ChangeSelectedShape("Shape Outline", s => s.Line = c.HasValue ? ToHex(c.Value) : null));
         void ShapeFontColor(FrameworkElement at) => ColorPicker.Show(at, "Automatic", c => ChangeSelectedShape("Font Color", s => s.FontColor = c.HasValue ? ToHex(c.Value) : "000000"));
 
+        MenuItem GradientMenu()
+        {
+            var g = new MenuItem { Header = "Gradient" };
+            var cur = SelectedShape;
+            g.Items.Add(RB.MI("No Gradient", () => ChangeSelectedShape("Shape Fill", s => s.Gradient = null), null, null, cur?.Gradient == null));
+            g.Items.Add(new Separator());
+            foreach (var (name, light, angle) in ShapeRenderer.GradientVariations)
+            {
+                bool l = light; double a = angle;
+                var mi = RB.MI(name, () => ChangeSelectedShape("Shape Fill", s => ApplyGradient(s, l, a)), null, null,
+                    cur?.Gradient != null && Math.Abs(cur.GradientAngle - a) < 0.5 && (string.Compare(cur.Gradient, cur.Fill, StringComparison.OrdinalIgnoreCase) != 0)
+                        && Lum(cur.Gradient) > Lum(cur.Fill) == l);
+                var preview = new ShapeModel { Preset = "rect", Fill = "4F81BD", Line = null };
+                ApplyGradient(preview, l, a);
+                mi.Icon = new System.Windows.Shapes.Rectangle { Width = 16, Height = 16, Fill = ShapeRenderer.FillBrush(preview) };
+                g.Items.Add(mi);
+            }
+            return g;
+        }
+
+        static double Lum(string hex) { var c = Hex(hex ?? "000000"); return c.R * 0.3 + c.G * 0.59 + c.B * 0.11; }
+
+        /// <summary>Light variations fade the fill toward white, dark ones toward black; the fill keeps its color at the start.</summary>
+        static void ApplyGradient(ShapeModel s, bool light, double angle)
+        {
+            if (s.Fill == null) s.Fill = "4F81BD";
+            s.Gradient = ShapeRenderer.Shade(s.Fill, light, light ? 0.6 : 0.45);
+            s.GradientAngle = angle;
+        }
+
+        ContextMenu ShapeFillMenu(FrameworkElement at) => RB.Menu(
+            RB.MI("Fill Color...", () => ShapeFillColor(at), "IconFillColor"),
+            RB.MI("No Fill", () => ChangeSelectedShape("Shape Fill", s => { s.Fill = null; s.Gradient = null; })),
+            GradientMenu());
+
+        ContextMenu ShapeEffectsMenu() => RB.Menu(
+            RB.MI("Shadow", () => ChangeSelectedShape("Shape Effects", s => s.Shadow = !s.Shadow), null, null, SelectedShape?.Shadow == true),
+            RB.MI("No Shadow", () => ChangeSelectedShape("Shape Effects", s => s.Shadow = false), null, null, SelectedShape?.Shadow == false));
+
         MenuItem WeightMenu()
         {
             var w = new MenuItem { Header = "Weight" };
@@ -154,8 +193,10 @@ namespace ValcoSpreadsheets
             if (!s.IsLine) m.Items.Add(RB.MI("Edit Text", () => EditShapeText(s), "IconTextBox"));
             m.Items.Add(new Separator());
             if (!s.IsLine) m.Items.Add(RB.MI("Shape Fill...", () => ShapeFillColor(at), "IconFillColor"));
+            if (!s.IsLine) m.Items.Add(GradientMenu());
             m.Items.Add(RB.MI("Shape Outline...", () => ShapeOutlineColor(at)));
             m.Items.Add(WeightMenu());
+            m.Items.Add(RB.MI("Shadow", () => ChangeSelectedShape("Shape Effects", x => x.Shadow = !x.Shadow), null, null, s.Shadow));
             if (s.IsLine)
             {
                 m.Items.Add(RB.MI("Arrow at End", () => ChangeSelectedShape("Arrows", x => x.ArrowEnd = !x.ArrowEnd), null, null, s.ArrowEnd));
@@ -215,7 +256,7 @@ namespace ValcoSpreadsheets
         void BuildShapeTabs()
         {
             var color = Color.FromRgb(0xE3, 0x9C, 0x3A);
-            _shapeFillBtn = RB.Large("IconFillColor", "Shape\nFill", () => ShapeFillColor(_shapeFillBtn), "Fill the selected shape with a solid color.");
+            _shapeFillBtn = RB.Large("IconFillColor", "Shape\nFill", null, "Fill the selected shape with a solid color or gradient.", () => ShapeFillMenu(_shapeFillBtn));
             _shapeLineBtn = RB.Large("IconBorders", "Shape\nOutline", null, "Specify the color, width, and line style for the outline of the selected shape.", () => { var m = new ContextMenu(); m.Items.Add(RB.MI("Outline Color...", () => ShapeOutlineColor(_shapeLineBtn))); m.Items.Add(WeightMenu()); return m; });
             var format = new RibbonTab("Format") { ContextGroup = DrawingTools, ContextColor = color, Visible = false }
                 .Add(RB.Group("Insert Shapes", null,
@@ -223,6 +264,7 @@ namespace ValcoSpreadsheets
                     RB.Large("IconTextBox", "Text\nBox", () => InsertShape("rect", true), "Insert a text box.")))
                 .Add(RB.Group("Shape Styles", null,
                     _shapeFillBtn, _shapeLineBtn,
+                    RB.Large("IconShapeEffects", "Shape\nEffects", null, "Apply a visual effect, such as a shadow, to the selected shape.", ShapeEffectsMenu),
                     RB.Large("IconTextBox", "Edit\nText", () => { if (SelectedShape is ShapeModel s) EditShapeText(s); }, "Type text in the selected shape.")))
                 .Add(RB.Group("Arrange", null,
                     RB.Stack(

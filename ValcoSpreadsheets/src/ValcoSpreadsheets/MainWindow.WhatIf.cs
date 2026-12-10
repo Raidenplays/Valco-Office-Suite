@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
 using ClosedXML.Excel;
 using ValcoSpreadsheets.Model;
 
@@ -138,10 +140,20 @@ namespace ValcoSpreadsheets
         void AutoRecalcDataTables()
         {
             if (_dataTablesBusy || _book.Extras.DataTables.Count == 0) return;
+            if (_dataTablesManual) return; // "Automatic except for Data Tables": wait for F9
             long cells = _book.Extras.DataTables.Sum(d => d.Results.Count);
-            if (cells > 400) return; // big tables wait for F9, like Excel's "Automatic except for data tables"
-            RecalcDataTables(false);
+            if (cells <= 400) { RecalcDataTables(false); return; }
+            var old = Mouse.OverrideCursor;
+            Mouse.OverrideCursor = Cursors.Wait;
+            try { RecalcDataTables(false); }
+            finally { Mouse.OverrideCursor = old; }
         }
+
+        bool _dataTablesManual;
+
+        ContextMenu CalcOptionsMenu() => RB.Menu(
+            RB.MI("Automatic", () => _dataTablesManual = false, null, null, !_dataTablesManual),
+            RB.MI("Automatic except for Data Tables", () => _dataTablesManual = true, null, null, _dataTablesManual));
 
         // ===================================================================== Scenario Manager
         List<ScenarioDef> SheetScenarios() => _book.Scenarios.Where(s => string.Equals(s.Sheet, WS.Name, StringComparison.OrdinalIgnoreCase)).ToList();

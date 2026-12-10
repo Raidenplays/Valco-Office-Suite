@@ -154,13 +154,26 @@ namespace ValcoSpreadsheets.Grid
             var pen = s.Line == null ? null : new Pen(new SolidColorBrush(C(s.Line)), Math.Max(0.5, s.LineWidth * 96 / 72 * zoom)) { LineJoin = PenLineJoin.Round };
             if (pen != null && s.LineDash) pen.DashStyle = DashStyles.Dash;
             bool rotated = Math.Abs(s.Rotation) > 0.01 || s.FlipH || s.FlipV;
-            if (rotated)
+            Transform Spin()
             {
                 var t = new TransformGroup();
                 t.Children.Add(new ScaleTransform(s.FlipH ? -1 : 1, s.FlipV ? -1 : 1, w / 2, h / 2));
                 t.Children.Add(new RotateTransform(s.Rotation, w / 2, h / 2));
-                dc.PushTransform(t);
+                return t;
             }
+            if (s.Shadow)
+            {
+                // soft drop shadow 3pt down-right, unaffected by rotation (rotWithShape=0)
+                double d = 3 * 96 / 72.0 * zoom;
+                dc.PushTransform(new TranslateTransform(d, d));
+                if (rotated) dc.PushTransform(Spin());
+                var sb = new SolidColorBrush(Color.FromArgb(0x55, 0, 0, 0));
+                if (s.IsLine) { if (pen != null) dc.DrawLine(new Pen(sb, pen.Thickness), new Point(0, 0), new Point(w, h)); }
+                else dc.DrawGeometry(s.Fill != null ? sb : null, s.Fill == null && pen != null ? new Pen(sb, pen.Thickness) : null, Outline(s.Preset, w, h));
+                if (rotated) dc.Pop();
+                dc.Pop();
+            }
+            if (rotated) dc.PushTransform(Spin());
             if (s.IsLine)
             {
                 var p1 = new Point(0, 0); var p2 = new Point(w, h);
@@ -174,12 +187,37 @@ namespace ValcoSpreadsheets.Grid
             else
             {
                 var g = Outline(s.Preset, w, h);
-                var fill = s.Fill == null ? null : new SolidColorBrush(C(s.Fill));
+                var fill = FillBrush(s);
                 dc.DrawGeometry(fill, pen, g);
                 Decorate(dc, s, w, h, pen);
             }
             if (rotated) dc.Pop();
             if (!s.IsLine && !string.IsNullOrEmpty(s.Text)) DrawText(dc, s, w, h, zoom);
+        }
+
+        /// <summary>Solid or two-stop linear gradient fill (angle as in DrawingML: 0 = left to right, 90 = top to bottom).</summary>
+        public static Brush FillBrush(ShapeModel s)
+        {
+            if (s.Fill == null) return null;
+            if (s.Gradient == null) return new SolidColorBrush(C(s.Fill));
+            double a = s.GradientAngle * Math.PI / 180;
+            double dx = Math.Cos(a) / 2, dy = Math.Sin(a) / 2;
+            return new LinearGradientBrush(C(s.Fill), C(s.Gradient), new Point(0.5 - dx, 0.5 - dy), new Point(0.5 + dx, 0.5 + dy));
+        }
+
+        /// <summary>Excel 2007's gradient variations: a lighter or darker shade of the fill in a direction.</summary>
+        public static readonly (string Name, bool Light, double Angle)[] GradientVariations =
+        {
+            ("Light Linear Down", true, 90), ("Light Linear Right", true, 0), ("Light Linear Diagonal", true, 45), ("Light Linear Up", true, 270),
+            ("Dark Linear Down", false, 90), ("Dark Linear Right", false, 0), ("Dark Linear Diagonal", false, 45), ("Dark Linear Up", false, 270),
+        };
+
+        /// <summary>Mixes an RRGGBB color toward white (light) or black (dark) by the amount (0..1).</summary>
+        public static string Shade(string hex, bool lighter, double amount)
+        {
+            var c = C(hex ?? "4F81BD");
+            byte M(byte v) => (byte)Math.Round(lighter ? v + (255 - v) * amount : v * (1 - amount));
+            return $"{M(c.R):X2}{M(c.G):X2}{M(c.B):X2}";
         }
 
         static void Head(DrawingContext dc, Point from, Point to, Pen pen)

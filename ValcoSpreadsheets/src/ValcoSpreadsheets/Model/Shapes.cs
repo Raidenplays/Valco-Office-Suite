@@ -20,6 +20,11 @@ namespace ValcoSpreadsheets.Model
         public string Text = "";
         /// <summary>RRGGBB, or null for no fill / no outline.</summary>
         public string Fill = "4F81BD", Line = "385D8A";
+        /// <summary>Second gradient stop (RRGGBB), or null for a solid fill. GradientAngle in degrees (90 = top to bottom).</summary>
+        public string Gradient;
+        public double GradientAngle = 90;
+        /// <summary>Outer drop shadow (down-right, like Excel's "Offset Diagonal Bottom Right").</summary>
+        public bool Shadow;
         public double LineWidth = 2;          // points
         public bool LineDash;
         public bool ArrowEnd, ArrowStart;     // for lines
@@ -163,7 +168,14 @@ namespace ValcoSpreadsheets.Model
             {
                 if (spPr.Element(A + "noFill") != null) m.Fill = null;
                 else if (spPr.Element(A + "solidFill") is XElement sf) m.Fill = Color(sf) ?? m.Fill;
-                else if (spPr.Element(A + "gradFill") is XElement gf) m.Fill = Color(gf.Descendants(A + "gs").FirstOrDefault()) ?? m.Fill;
+                else if (spPr.Element(A + "gradFill") is XElement gf)
+                {
+                    var stops = gf.Element(A + "gsLst")?.Elements(A + "gs").OrderBy(g => (int?)g.Attribute("pos") ?? 0).ToList() ?? new List<XElement>();
+                    m.Fill = Color(stops.FirstOrDefault()) ?? m.Fill;
+                    if (stops.Count > 1) m.Gradient = Color(stops.Last());
+                    if (long.TryParse((string)gf.Element(A + "lin")?.Attribute("ang"), out var ang)) m.GradientAngle = ang / 60000.0;
+                }
+                m.Shadow = spPr.Element(A + "effectLst")?.Element(A + "outerShdw") != null;
                 if (spPr.Element(A + "ln") is XElement ln)
                 {
                     if (long.TryParse((string)ln.Attribute("w"), out var w)) m.LineWidth = w / EmuPerPt;
@@ -268,8 +280,19 @@ namespace ValcoSpreadsheets.Model
             if (m.ArrowStart) ln.Add(new XElement(A + "headEnd", new XAttribute("type", "triangle")));
             if (m.ArrowEnd) ln.Add(new XElement(A + "tailEnd", new XAttribute("type", "triangle")));
             var spPr = new XElement(XDR + "spPr", xfrm, new XElement(A + "prstGeom", new XAttribute("prst", m.Preset), new XElement(A + "avLst")));
-            if (!m.IsLine) spPr.Add(Fill(m.Fill));
+            if (!m.IsLine) spPr.Add(m.Fill != null && m.Gradient != null
+                ? new XElement(A + "gradFill", new XAttribute("rotWithShape", "1"),
+                    new XElement(A + "gsLst",
+                        new XElement(A + "gs", new XAttribute("pos", 0), new XElement(A + "srgbClr", new XAttribute("val", m.Fill))),
+                        new XElement(A + "gs", new XAttribute("pos", 100000), new XElement(A + "srgbClr", new XAttribute("val", m.Gradient)))),
+                    new XElement(A + "lin", new XAttribute("ang", (long)(m.GradientAngle * 60000)), new XAttribute("scaled", "1")))
+                : Fill(m.Fill));
             spPr.Add(ln);
+            if (m.Shadow)
+                spPr.Add(new XElement(A + "effectLst",
+                    new XElement(A + "outerShdw", new XAttribute("blurRad", 50800), new XAttribute("dist", 38100), new XAttribute("dir", 2700000),
+                        new XAttribute("algn", "tl"), new XAttribute("rotWithShape", "0"),
+                        new XElement(A + "prstClr", new XAttribute("val", "black"), new XElement(A + "alpha", new XAttribute("val", 40000))))));
 
             string name = string.IsNullOrEmpty(m.Name) ? (m.TextBox ? "TextBox " : m.IsLine ? "Straight Connector " : "Shape ") + id : m.Name;
             XElement shape;

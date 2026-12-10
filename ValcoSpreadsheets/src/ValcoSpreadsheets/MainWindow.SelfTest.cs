@@ -186,6 +186,10 @@ namespace ValcoSpreadsheets
             UndoCmd(); Pump();
             SetViewMode(SheetViewMode.PageLayout); Pump();
             T(_pageLayout != null && _pageLayout.IsVisible, "Page Layout view shows pages");
+            PageSetMargin(2, 1.25); Pump();
+            T(Math.Abs(WS.PageSetup.Margins.Left - 1.25) < 0.001, "ruler margin drag sets the left margin");
+            UndoCmd(); Pump();
+            CalcOptionsMenu();
             SetViewMode(SheetViewMode.Normal); Pump();
             T(Sheet.IsVisible && !G.PageBreakPreview, "back to Normal view");
 
@@ -200,6 +204,10 @@ namespace ValcoSpreadsheets
             T(_book.Shapes.Count == 2, "delete undone");
             foreach (var (_, items) in ShapeRenderer.Gallery) foreach (var (preset, _) in items) { var dv = new System.Windows.Media.DrawingVisual(); using (var dc = dv.RenderOpen()) ShapeRenderer.Draw(dc, ShapeModel.New(preset, false), 80, 50); }
             T(true, "every gallery shape draws");
+            var arr = _book.Shapes.First(x => x.Preset == "rightArrow");
+            ChangeShapes("Shape Fill", l => { ApplyGradient(arr, true, 90); arr.Shadow = true; });
+            { var dv = new System.Windows.Media.DrawingVisual(); using (var dc = dv.RenderOpen()) ShapeRenderer.Draw(dc, arr, 80, 50); }
+            T(arr.Gradient != null && arr.Shadow, "gradient and shadow applied");
 
             // ---- save, reopen
             var path = Path.Combine(Path.GetTempPath(), "valco-selftest-" + Guid.NewGuid().ToString("N") + ".xlsx");
@@ -217,6 +225,7 @@ namespace ValcoSpreadsheets
                 T(b2.Shapes.Count == 2, "shapes read back (" + b2.Shapes.Count + ")");
                 T(b2.Shapes.Any(x => x.TextBox && x.Text == "Hello\nWorld"), "text box text read back");
                 T(b2.Shapes.Any(x => x.Preset == "rightArrow" && x.Fill == "4F81BD"), "arrow fill read back");
+                T(b2.Shapes.Any(x => x.Preset == "rightArrow" && x.Gradient != null && Math.Abs(x.GradientAngle - 90) < 0.01 && x.Shadow), "gradient and shadow read back");
             }
             finally { try { File.Delete(path); } catch { } }
         }

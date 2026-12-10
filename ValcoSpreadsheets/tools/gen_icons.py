@@ -96,6 +96,8 @@ G('IconTracePrecedents', grid(2, 2.5, 20, 19, 3, 3, False), R('#FFFFFFFF', 'P_Ar
 G('IconTraceDependents', grid(2, 2.5, 20, 19, 3, 3, False), R('B_Gold', 'P_Gold', 3.5, 4, 5, 4.5), E('B_Arrow', None, 6, 6.2, 1.3), P(None, 'P_Arrow', 'M6,6.2 L13,13 M6,6.2 L13,6.2'), P('B_Arrow', 'P_Arrow', 'M15.5,15.5 L10.2,14.4 L14.4,10.2 Z'), P('B_Arrow', 'P_Arrow', 'M18,6.2 L13,3.4 V9 Z'))
 G('IconRemoveArrows', grid(2, 2.5, 16, 15, 3, 3, False), P(None, 'P_Arrow', 'M4,5 L12,13'), P('B_Arrow', 'P_Arrow', 'M14,15 L9.2,14 L13,10.2 Z'), P('B_Eraser', 'P_Red', 'M17,11 L22.5,16.5 L17.5,21.5 H13.5 L11,19 Z'))
 G('IconWatchWindow', R('B_Grey', 'P_Grey', 2.5, 3, 19, 18, 1.5), R('#FFFFFFFF', 'P_GreyThin', 4, 6.5, 16, 13), R('B_TblHead', None, 4.5, 7, 15, 3), P(None, 'P_Text', 'M6,13 H17 M6,16 H14'), E('#FFFFFFFF', 'P_Num', 17, 15.5, 3.2), P(None, 'P_Num', 'M19.4,17.9 L22,20.5'))
+G('IconCalcOptions', R('B_Grey', 'P_Grey', 3, 2.5, 14, 17, 1.5), R('#FFE8F3E0', 'P_GreyThin', 5, 4.5, 10, 3.5), R('B_Arrow', None, 5, 10, 2.5, 2.2), R('B_Arrow', None, 8.8, 10, 2.5, 2.2), R('B_Arrow', None, 12.5, 10, 2.5, 2.2), R('B_Arrow', None, 5, 14, 2.5, 2.2), R('B_Arrow', None, 8.8, 14, 2.5, 2.2), E('B_Gold', 'P_Gold', 17.5, 17.5, 4.8), E('#FFFFFFFF', 'P_Gold', 17.5, 17.5, 1.8))
+G('IconShapeEffects', R('#60000000', None, 7, 7, 14, 13, 1.5), R('B_Arrow', 'P_Arrow', 3, 3, 14, 13, 1.5), R('#B0FFFFFF', None, 5, 5.5, 6, 1.5))
 
 xaml = ('<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"\n'
         '                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">\n' + BRUSHES + extra + '\n'.join(out) + '\n</ResourceDictionary>\n')
