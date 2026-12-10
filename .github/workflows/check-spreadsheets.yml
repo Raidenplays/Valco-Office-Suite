@@ -31,3 +31,13 @@ jobs:
       - name: Build app
         if: success() || failure()
         run: dotnet build ValcoSpreadsheets/src/ValcoSpreadsheets/ValcoSpreadsheets.csproj -c Release
+      - name: Run the app's self-test (PivotTables, What-If, save and reopen)
+        if: success() || failure()
+        timeout-minutes: 5
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem ValcoSpreadsheets/src/ValcoSpreadsheets/bin/Release -Recurse -Filter ValcoSpreadsheets.exe | Select-Object -First 1
+          $log = Join-Path $env:RUNNER_TEMP 'selftest.txt'
+          $p = Start-Process $exe.FullName -ArgumentList '--selftest', $log -PassThru -Wait
+          if (Test-Path $log) { Get-Content $log } else { Write-Host 'no self-test log' }
+          if ($p.ExitCode -ne 0) { throw "self-test failed ($($p.ExitCode))" }

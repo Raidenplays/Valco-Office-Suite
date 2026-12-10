@@ -56,7 +56,7 @@ namespace ValcoSpreadsheets
             Loaded += (s, e) =>
             {
                 G.Focus();
-                Updates.CheckOnStartup(this, "sheets", "Valco Spreadsheets");
+                if (!App.SelfTesting) Updates.CheckOnStartup(this, "sheets", "Valco Spreadsheets");
             };
             _autoRecover = new DispatcherTimer { Interval = TimeSpan.FromMinutes(Math.Max(1, Settings.Current.AutoRecoverMinutes)) };
             _autoRecover.Tick += (s, e) => SaveRecovery();

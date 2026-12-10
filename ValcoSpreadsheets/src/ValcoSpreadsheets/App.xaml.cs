@@ -8,9 +8,28 @@ namespace ValcoSpreadsheets
 {
     public partial class App : Application
     {
+        /// <summary>Running "--selftest": no update check, no recovery, no dialogs left waiting.</summary>
+        public static bool SelfTesting { get; private set; }
+
         protected override void OnStartup(StartupEventArgs e)
         {
             base.OnStartup(e);
+            if (e.Args.Length >= 2 && e.Args[0] == "--selftest")
+            {
+                SelfTesting = true;
+                Settings.Load();
+                ShutdownMode = ShutdownMode.OnExplicitShutdown;
+                var tw = new MainWindow();
+                MainWindow = tw;
+                tw.Show();
+                tw.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle, new Action(() =>
+                {
+                    int code = tw.RunSelfTest(e.Args[1]);
+                    tw.Book.Dirty = false;
+                    Shutdown(code);
+                }));
+                return;
+            }
             SetAppId();
             Valco.UI.OpaqueWindows.Install();   // stay readable under transparency mods (Windhawk etc.)
             DispatcherUnhandledException += (s, a) =>

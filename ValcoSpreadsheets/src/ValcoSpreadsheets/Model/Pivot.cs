@@ -332,15 +332,24 @@ namespace ValcoSpreadsheets.Model
                 if (!acc.TryGetValue(k, out var a)) { a = new PivotAcc[V]; for (int i = 0; i < V; i++) a[i] = new PivotAcc(); acc[k] = a; }
                 return a;
             }
+            // an item shows as it first appears in the source (before filtering), like Excel's cache
+            var canon = new Dictionary<string, XLCellValue>();
+            foreach (var fi in rowIdx.Concat(colIdx).Distinct())
+                foreach (var rec in src.Records)
+                {
+                    var k = fi + "\u0004" + PivotSource.Key(rec[fi]);
+                    if (!canon.ContainsKey(k)) canon[k] = rec[fi];
+                }
+            XLCellValue Canon(int fi, XLCellValue v, string key) => canon.TryGetValue(fi + "\u0004" + key, out var c) ? c : v;
             var rowKeys = new string[R + 1];
             var colKeys = new string[C + 1];
             foreach (var rec in src.Records)
             {
                 if (!Passes(spec, src, rec)) continue;
                 var rn = rowRoot; rowKeys[0] = "";
-                for (int i = 0; i < R; i++) { var v = rec[rowIdx[i]]; rn = rn.Child(v, PivotSource.Key(v)); rowKeys[i + 1] = rn.Path; }
+                for (int i = 0; i < R; i++) { var v = rec[rowIdx[i]]; var k = PivotSource.Key(v); rn = rn.Child(Canon(rowIdx[i], v, k), k); rowKeys[i + 1] = rn.Path; }
                 var cn = colRoot; colKeys[0] = "";
-                for (int i = 0; i < C; i++) { var v = rec[colIdx[i]]; cn = cn.Child(v, PivotSource.Key(v)); colKeys[i + 1] = cn.Path; }
+                for (int i = 0; i < C; i++) { var v = rec[colIdx[i]]; var k = PivotSource.Key(v); cn = cn.Child(Canon(colIdx[i], v, k), k); colKeys[i + 1] = cn.Path; }
                 for (int i = 0; i <= R; i++)
                     for (int j = 0; j <= C; j++)
                     {

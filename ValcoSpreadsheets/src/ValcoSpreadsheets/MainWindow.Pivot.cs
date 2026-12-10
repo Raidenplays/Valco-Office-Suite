@@ -173,6 +173,16 @@ namespace ValcoSpreadsheets
                 if (PivotSheet.Overwrites(target, new CellRect(row, col, row, col), null) &&
                     VistaDialog.Show(this, "There's already data in [" + target.Name + "]. Do you want to replace it?", "Valco Spreadsheets", MessageBoxButton.OKCancel, DlgIcon.Warning) != MessageBoxResult.OK) return;
             }
+            if (CreatePivot(src, newSheet ? null : target.Name, row, col) == null) return;
+            if (dup != null) ShowMessageBar("PivotTable", "The source has more than one column named '" + dup.Key + "'. Only the first one can be used.", "IconInfo");
+        }
+
+        /// <summary>Makes an empty PivotTable on a new sheet (targetSheet null) or at (row, col) of a sheet, and shows it.</summary>
+        PivotInfo CreatePivot(PivotInfo src, string targetSheet, int row, int col)
+        {
+            if (!PivotSheet.TryResolveSource(_book.Wb, src, out var srcWs, out var srcRect)) return null;
+            bool newSheet = targetSheet == null;
+            if (newSheet) { row = 3; col = 1; }
             string name = PivotSheet.NextName(_book.Wb);
             string sheetName = null;
             int position = SheetIdx;
@@ -187,7 +197,7 @@ namespace ValcoSpreadsheets
             bool ok = false;
             Change("Insert PivotTable", () =>
             {
-                var ws = newSheet ? _book.Wb.AddWorksheet(sheetName, position) : _book.Wb.Worksheet(target.Name);
+                var ws = newSheet ? _book.Wb.AddWorksheet(sheetName, position) : _book.Wb.Worksheet(targetSheet);
                 var sws = _book.Wb.Worksheet(srcWs.Name);
                 PivotSheet.Create(ws, row, col, sws.Range(srcRect.R1, srcRect.C1, lastRow, lastCol), name);
                 src.Sheet = ws.Name; src.Name = name;
@@ -195,14 +205,14 @@ namespace ValcoSpreadsheets
                 _book.Extras.Pivots.Add(src);
                 ok = true;
             }, structure: true);
-            if (!ok) return;
-            ShowSheet(newSheet ? position : _book.Wb.Worksheet(target.Name).Position);
+            if (!ok) return null;
+            ShowSheet(newSheet ? position : _book.Wb.Worksheet(targetSheet).Position);
             G.Select(row, col);
             G.EnsureVisible(row, col);
             _fieldListOn = true;
             _fieldListStale = true;
             QueueSync();
-            if (dup != null) ShowMessageBar("PivotTable", "The source has more than one column named '" + dup.Key + "'. Only the first one can be used.", "IconInfo");
+            return _book.Extras.Pivot(src.Sheet, name);
         }
 
         // ===================================================================== update
