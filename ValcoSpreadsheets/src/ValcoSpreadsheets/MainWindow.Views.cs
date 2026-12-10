@@ -186,6 +186,8 @@ namespace ValcoSpreadsheets
             SetResourceReference(BackgroundProperty, "Rb.Workspace");
             Content = _pages;
             PreviewKeyDown += OnKey;
+            IsVisibleChanged += (s, e) => { if (IsVisible) Dispatcher.BeginInvoke(new Action(RenderVisible), System.Windows.Threading.DispatcherPriority.Loaded); };
+            SizeChanged += (s, e) => RenderVisible();
             TextInput += (s, e) =>
             {
                 if (_editor != null || string.IsNullOrEmpty(e.Text) || char.IsControl(e.Text[0])) return;
@@ -216,12 +218,16 @@ namespace ValcoSpreadsheets
             double zoom = _w.PageZoom;
             int count = _grid.Pages.Count;
             _images.Clear();
+            _tops.Clear();
+            double y = 20;   // the StackPanel's top margin
             for (int i = 0; i < count; i++)
             {
                 var map = _grid.Maps[i];
                 // pages are drawn when they scroll into view (RenderVisible), so any number of pages opens quickly
                 var img = new Image { Width = _setup.PageW, Height = _setup.PageH, Stretch = Stretch.Fill };
                 _images.Add(img);
+                _tops.Add(y);
+                y += _setup.PageH * zoom + 2 + 18 + (Settings.Current.ShowRuler ? PageRuler.Thick + 2 : 0);
                 var overlay = new Canvas { Width = _setup.PageW, Height = _setup.PageH, Background = Brushes.Transparent };
                 var page = new System.Windows.Controls.Grid { Width = _setup.PageW, Height = _setup.PageH, Margin = new Thickness(0, 0, 0, 18), LayoutTransform = new ScaleTransform(zoom, zoom) };
                 page.Children.Add(img);
@@ -256,6 +262,7 @@ namespace ValcoSpreadsheets
         }
 
         readonly List<Image> _images = new();
+        readonly List<double> _tops = new();   // each page's top in the scrolled content
 
         protected override void OnScrollChanged(ScrollChangedEventArgs e)
         {
@@ -269,15 +276,15 @@ namespace ValcoSpreadsheets
             if (_grid == null || _images.Count == 0 || !IsVisible) return;
             var ws = _w.PageSheet;
             var layout = _w.PageLayoutMetrics;
-            double h = ActualHeight > 0 ? ActualHeight : 800;
+            // positions are worked out from the page sizes, so this works before layout too
+            double h = ViewportHeight > 0 ? ViewportHeight : ActualHeight > 0 ? ActualHeight : 1000;
+            double top = VerticalOffset - h, bottom = VerticalOffset + 2 * h, ph = _setup.PageH * _w.PageZoom;
             for (int i = 0; i < _images.Count; i++)
             {
                 var img = _images[i];
-                if (img.Source != null || img.ActualHeight <= 0) continue;
-                Point at;
-                try { at = img.TranslatePoint(new Point(0, 0), this); } catch { continue; }
-                double bottom = at.Y + img.ActualHeight * _w.PageZoom;
-                if (bottom < -h || at.Y > 2 * h) continue;
+                if (img.Source != null) continue;
+                if (_tops[i] + ph < top) continue;
+                if (_tops[i] > bottom) break;
                 try
                 {
                     var drawing = SheetPrinter.DrawSinglePage(_w.PageBook, ws, layout, _setup, _grid, i);
