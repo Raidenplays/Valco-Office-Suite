@@ -599,6 +599,8 @@ namespace ValcoSpreadsheets.Grid
                 }
             }
 
+            if (Traces != null && Traces.Arrows.Count > 0) DrawTraces(dc);
+
             // ---- frozen pane lines
             if (FrozenRows > 0) dc.DrawLine(FreezePen, new Point(hx, Math.Floor(FrozenBottom) - 0.5), new Point(W, Math.Floor(FrozenBottom) - 0.5));
             if (FrozenCols > 0) dc.DrawLine(FreezePen, new Point(Math.Floor(FrozenRight) - 0.5, hy), new Point(Math.Floor(FrozenRight) - 0.5, H));
@@ -634,6 +636,82 @@ namespace ValcoSpreadsheets.Grid
                 return Color.FromRgb((byte)((bg.R * 3 + pc.R) / 4), (byte)((bg.G * 3 + pc.G) / 4), (byte)((bg.B * 3 + pc.B) / 4));
             }
             catch { return null; }
+        }
+
+        /// <summary>Trace Precedents/Dependents arrows (shared by the window; drawn for the arrows that touch this sheet).</summary>
+        public TraceSet Traces;
+        static readonly Brush TraceBlue = Frozen(new SolidColorBrush(Color.FromRgb(0x00, 0x00, 0xFF)));
+        static readonly Brush TraceRed = Frozen(new SolidColorBrush(Color.FromRgb(0xFF, 0x00, 0x00)));
+
+        void DrawTraces(DrawingContext dc)
+        {
+            string me = Sheet.Name;
+            Point Center(int r, int c) { var rp = CellRectPx(new CellRect(r, c, r, c)); return new Point(rp.X + Math.Min(rp.Width / 2, 12 * Zoom), rp.Y + rp.Height / 2); }
+            foreach (var a in Traces.OnSheet(me))
+            {
+                var brush = a.Error ? TraceRed : TraceBlue;
+                var pen = new Pen(brush, 1.3);
+                bool fromHere = string.Equals(a.From.Sheet, me, StringComparison.OrdinalIgnoreCase);
+                bool toHere = string.Equals(a.ToSheet, me, StringComparison.OrdinalIgnoreCase);
+                Point from, to;
+                if (fromHere && toHere)
+                {
+                    var fr = a.From.Rect;
+                    if (fr.Count > 1)
+                    {
+                        // the range gets a box; the arrow starts at its first cell
+                        var rp = CellRectPx(fr);
+                        dc.DrawRectangle(null, new Pen(brush, 1.6), new Rect(rp.X - 0.5, rp.Y - 0.5, rp.Width, rp.Height));
+                    }
+                    from = Center(Math.Max(1, fr.R1), Math.Max(1, fr.C1));
+                    to = Center(a.ToRow, a.ToCol);
+                }
+                else if (toHere)
+                {
+                    // from another sheet: a dashed arrow from a little worksheet icon
+                    to = Center(a.ToRow, a.ToCol);
+                    from = new Point(to.X - 48 * Zoom, to.Y - 22 * Zoom);
+                    SheetGlyph(dc, from, brush);
+                    pen.DashStyle = DashStyles.Dash;
+                }
+                else
+                {
+                    // read by a formula on another sheet
+                    from = Center(Math.Max(1, a.From.Rect.R1), Math.Max(1, a.From.Rect.C1));
+                    to = new Point(from.X + 48 * Zoom, from.Y - 22 * Zoom);
+                    pen.DashStyle = DashStyles.Dash;
+                    Arrow(dc, from, to, pen, brush);
+                    SheetGlyph(dc, to, brush);
+                    continue;
+                }
+                Arrow(dc, from, to, pen, brush);
+            }
+        }
+
+        static void Arrow(DrawingContext dc, Point from, Point to, Pen pen, Brush brush)
+        {
+            var v = to - from;
+            double len = v.Length;
+            dc.DrawEllipse(brush, null, from, 2.6, 2.6);
+            if (len < 1) return;
+            v /= len;
+            var n = new Vector(-v.Y, v.X);
+            var tip = to; var back = to - v * 9;
+            dc.DrawLine(pen, from, back);
+            var g = new StreamGeometry();
+            using (var c = g.Open()) { c.BeginFigure(tip, true, true); c.LineTo(back + n * 3.6, true, false); c.LineTo(back - n * 3.6, true, false); }
+            g.Freeze();
+            dc.DrawGeometry(brush, null, g);
+        }
+
+        static void SheetGlyph(DrawingContext dc, Point at, Brush brush)
+        {
+            var r = new Rect(at.X - 7, at.Y - 6, 14, 12);
+            dc.DrawRectangle(Brushes.White, new Pen(brush, 1), r);
+            var thin = new Pen(brush, 0.6);
+            dc.DrawLine(thin, new Point(r.X, r.Y + 4), new Point(r.Right, r.Y + 4));
+            dc.DrawLine(thin, new Point(r.X, r.Y + 8), new Point(r.Right, r.Y + 8));
+            dc.DrawLine(thin, new Point(r.X + 5, r.Y), new Point(r.X + 5, r.Bottom));
         }
 
         static readonly Color[] RefColors = { Color.FromRgb(0x00, 0x00, 0xFF), Color.FromRgb(0x00, 0x80, 0x00), Color.FromRgb(0x99, 0x00, 0xCC), Color.FromRgb(0x80, 0x00, 0x00), Color.FromRgb(0x00, 0xCC, 0x33), Color.FromRgb(0xFF, 0x66, 0x00) };

@@ -16,5 +16,6 @@
     <Compile Include="..\..\src\ValcoSpreadsheets\Model\PivotSheet.cs" Link="Model\PivotSheet.cs" />
     <Compile Include="..\..\src\ValcoSpreadsheets\Model\WhatIf.cs" Link="Model\WhatIf.cs" />
     <Compile Include="..\..\src\ValcoSpreadsheets\Model\BookExtras.cs" Link="Model\BookExtras.cs" />
+    <Compile Include="..\..\src\ValcoSpreadsheets\Model\Audit.cs" Link="Model\Audit.cs" />
   </ItemGroup>
 </Project>

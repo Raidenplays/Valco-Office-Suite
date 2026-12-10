@@ -91,6 +91,12 @@ G('IconMovePivot', grid(2.5, 2.5, 12, 12, 3, 3, True), P('B_Arrow', 'P_Arrow', '
 G('IconSubtotals', grid(2.5, 2.5, 19, 19, 5, 2, False), R('#FFDCE6F2', None, 3, 10.2, 18, 3.4), R('#FFDCE6F2', None, 3, 17.8, 18, 3.4), P('#FF2B5797', None, 'M15,11 H19 V11.8 H16.2 L17.6,13 L16.2,14.2 H19 V15 H15 V14.4 L16.6,13 L15,11.6 Z'))
 G('IconGrandTotals', grid(2.5, 2.5, 19, 19, 4, 4, False), R('B_TblHead', None, 3, 17, 18, 4.3), R('B_TblHead', None, 17, 3, 4.3, 18))
 
+# Formula auditing
+G('IconTracePrecedents', grid(2, 2.5, 20, 19, 3, 3, False), R('#FFFFFFFF', 'P_Arrow', 3.5, 4, 5, 4.5), E('B_Arrow', None, 6, 6.2, 1.3), P(None, 'P_Arrow', 'M6,6.2 L16,16'), P('B_Arrow', 'P_Arrow', 'M18.5,18.5 L13.2,17.4 L17.4,13.2 Z'))
+G('IconTraceDependents', grid(2, 2.5, 20, 19, 3, 3, False), R('B_Gold', 'P_Gold', 3.5, 4, 5, 4.5), E('B_Arrow', None, 6, 6.2, 1.3), P(None, 'P_Arrow', 'M6,6.2 L13,13 M6,6.2 L13,6.2'), P('B_Arrow', 'P_Arrow', 'M15.5,15.5 L10.2,14.4 L14.4,10.2 Z'), P('B_Arrow', 'P_Arrow', 'M18,6.2 L13,3.4 V9 Z'))
+G('IconRemoveArrows', grid(2, 2.5, 16, 15, 3, 3, False), P(None, 'P_Arrow', 'M4,5 L12,13'), P('B_Arrow', 'P_Arrow', 'M14,15 L9.2,14 L13,10.2 Z'), P('B_Eraser', 'P_Red', 'M17,11 L22.5,16.5 L17.5,21.5 H13.5 L11,19 Z'))
+G('IconWatchWindow', R('B_Grey', 'P_Grey', 2.5, 3, 19, 18, 1.5), R('#FFFFFFFF', 'P_GreyThin', 4, 6.5, 16, 13), R('B_TblHead', None, 4.5, 7, 15, 3), P(None, 'P_Text', 'M6,13 H17 M6,16 H14'), E('#FFFFFFFF', 'P_Num', 17, 15.5, 3.2), P(None, 'P_Num', 'M19.4,17.9 L22,20.5'))
+
 xaml = ('<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"\n'
         '                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">\n' + BRUSHES + extra + '\n'.join(out) + '\n</ResourceDictionary>\n')
 open(os.path.join(HERE, '..', 'src', 'ValcoSpreadsheets', 'Themes', 'SheetIcons.xaml'), 'w').write(xaml)

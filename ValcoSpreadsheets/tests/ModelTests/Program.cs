@@ -33,6 +33,9 @@ static class Program
             ("data table, two inputs", DataTable2D),
             ("data tables and scenarios saved and read", ExtrasRoundTrip),
             ("scenario results", ScenarioResults),
+            ("formula references", AuditRefs),
+            ("trace precedents and dependents", AuditTrace),
+            ("watches saved and read", WatchRoundTrip),
         };
         foreach (var (name, t) in tests)
         {
@@ -373,5 +376,70 @@ static class Program
         Eq(6.0, ws.Cell("B1").GetDouble(), "sheet put back");
         WhatIf.Show(ws, sc);
         Eq(40.0, ws.Cell("B1").GetDouble(), "show scenario");
+    }
+
+    // ------------------------------------------------------------------ formula auditing
+    static void AuditRefs()
+    {
+        var wb = new XLWorkbook();
+        var a = wb.AddWorksheet("A"); wb.AddWorksheet("Other Sheet");
+        a.Cell("H1").Value = 1;
+        wb.DefinedNames.Add("Rate", a.Range("H1"));
+        var refs = Audit.References(wb, "A", "=SUM(B1:B3)+'Other Sheet'!$C$2*Rate+IF(D:D=\"A1\",1:2,LOG10(4))");
+        var text = refs.Select(r => r.ToString()).ToList();
+        Check(text.Contains("A!B1:B3"), "range: " + string.Join(" ", text));
+        Check(text.Contains("Other Sheet!C2"), "other sheet: " + string.Join(" ", text));
+        Check(text.Contains("A!H1"), "defined name: " + string.Join(" ", text));
+        Check(text.Contains("A!D1:D1048576"), "whole column: " + string.Join(" ", text));
+        Check(text.Contains("A!A1:XFD2"), "whole rows: " + string.Join(" ", text));
+        Check(!text.Any(t => t.EndsWith("!A1")), "text in quotes isn't a reference");
+        Eq(5, refs.Count, "reference count");
+    }
+
+    static void AuditTrace()
+    {
+        var wb = new XLWorkbook();
+        var s = wb.AddWorksheet("S"); var t = wb.AddWorksheet("T");
+        s.Cell("A1").Value = 2; s.Cell("A2").Value = 3;
+        s.Cell("B1").FormulaA1 = "A1*A2";
+        s.Cell("C1").FormulaA1 = "B1+1";
+        t.Cell("A1").FormulaA1 = "S!C1*2";
+        var deps = Audit.Dependents(wb, "S", 1, 2);
+        Eq("S!C1", string.Join(",", deps.Select(d => $"{d.Sheet}!{ValcoSpreadsheets.Model.A1.Cell(d.Row, d.Col)}")), "dependents of B1");
+        var ts = new TraceSet();
+        Eq(1, ts.TracePrecedents(wb, "S", 1, 3), "first level: C1 <- B1");
+        Eq(2, ts.TracePrecedents(wb, "S", 1, 3), "second level: B1 <- A1, A2");
+        Eq(0, ts.TracePrecedents(wb, "S", 1, 3), "nothing more");
+        Eq(1, ts.TraceDependents(wb, "S", 1, 3), "C1 -> T!A1");
+        Check(ts.Arrows.Single(x => x.Dependent).External, "dependent on another sheet is external");
+        ts.Remove(false);
+        Eq(1, ts.Arrows.Count, "remove precedent arrows keeps the dependent one");
+        // errors
+        s.Cell("D1").FormulaA1 = "1/0"; s.Cell("D2").FormulaA1 = "D1+1";
+        var te = new TraceSet();
+        Check(te.TraceError(wb, "S", 2, 4) >= 1 && te.Arrows.Any(x => x.Error), "trace error is red");
+        // circular
+        s.Cell("E1").FormulaA1 = "E2+1"; s.Cell("E2").FormulaA1 = "E1+1";
+        var circ = Audit.Circular(wb, 10).Select(r => r.ToString()).ToList();
+        Check(circ.Contains("S!E1") && circ.Contains("S!E2") && circ.Count == 2, "circular: " + string.Join(" ", circ));
+    }
+
+    static void WatchRoundTrip()
+    {
+        var wb = new XLWorkbook();
+        var ws = wb.AddWorksheet("S");
+        ws.Cell("A1").Value = 5;
+        ws.Cell("B2").FormulaA1 = "A1*2";
+        var path = Path.Combine(Path.GetTempPath(), "valco-watch-" + Guid.NewGuid().ToString("N") + ".xlsx");
+        try
+        {
+            wb.SaveAs(path);
+            ExtrasIO.Write(path, wb, null, null, null, new[] { ("S", "B2"), ("S", "A1") });
+            var x = ExtrasIO.Read(path);
+            Eq("S!B2,S!A1", string.Join(",", x.Watches.Select(w => w.Sheet + "!" + w.Cell)), "watches");
+            using var wb2 = new XLWorkbook(path);
+            Eq(10.0, wb2.Worksheet("S").Cell("B2").GetDouble(), "file still opens");
+        }
+        finally { try { File.Delete(path); } catch { } }
     }
 }

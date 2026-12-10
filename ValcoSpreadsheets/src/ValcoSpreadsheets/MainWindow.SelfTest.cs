@@ -159,6 +159,24 @@ namespace ValcoSpreadsheets
             sc.Inputs.Add(("F1", "7"));
             _book.Scenarios.Add(sc);
 
+            // ---- auditing, watch window, icon sets, themes
+            ShowSheet(dws.Position); Pump();
+            G.SelectRect(new CellRect(2, 10, 2, 10)); Pump();
+            TracePrecedents(); Pump();
+            T(_traces.Arrows.Count >= 1, "Trace Precedents draws arrows (" + _traces.Arrows.Count + ")");
+            RemoveArrows(null); Pump();
+            T(_traces.Arrows.Count == 0, "Remove Arrows");
+            ShowWatchWindow(); Pump();
+            AddWatches(new[] { new CellRect(1, 10, 1, 10) }); Pump();
+            T(_book.Watches.Count == 1 && _watch != null, "Watch Window has the watch");
+            _watch?.Close(); Pump();
+            Change("Icon Set", () => AddIconSet(dws.Range("I2:I3").AddConditionalFormat(), XLIconSetStyle.ThreeArrows), structure: true);
+            Pump();
+            T(dws.ConditionalFormats.Any(c => c.ConditionalFormatType == XLConditionalFormatType.IconSet), "icon set added");
+            foreach (var scheme in Valco.UI.OfficeTheme.Schemes) { Valco.UI.OfficeTheme.Apply(scheme); Pump(); }
+            Valco.UI.OfficeTheme.Apply("Blue"); Pump();
+            T(true, "every colour scheme applies");
+
             // ---- save, reopen
             var path = Path.Combine(Path.GetTempPath(), "valco-selftest-" + Guid.NewGuid().ToString("N") + ".xlsx");
             try
@@ -171,6 +189,7 @@ namespace ValcoSpreadsheets
                 T(b2.Extras.DataTables.Count == 1, "data table read back");
                 T(b2.Scenarios.Count == 1 && b2.Scenarios[0].Name == "Big", "scenario read back");
                 T(V(b2.Wb.Worksheet(dataName), 3, 10) == "300", "data table values read back");
+                T(b2.Watches.Count == 1, "watch read back");
             }
             finally { try { File.Delete(path); } catch { } }
         }

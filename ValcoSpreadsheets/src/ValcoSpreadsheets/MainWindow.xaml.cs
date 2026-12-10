@@ -629,6 +629,8 @@ namespace ValcoSpreadsheets
         void AfterChange(bool rowsChanged = false, bool structure = false)
         {
             AutoRecalcDataTables();
+            ClearTracesAfterEdit();
+            RefreshWatches();
             if (structure || rowsChanged) G.Relayout(); else G.Redraw();
             UpdateTitle();
             QueueSync();

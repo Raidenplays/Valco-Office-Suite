@@ -32,6 +32,8 @@ namespace ValcoSpreadsheets.Model
         public BookExtras Extras { get; set; } = new BookExtras();
         /// <summary>Scenario Manager scenarios (like Excel, adding or deleting one isn't undone).</summary>
         public List<ScenarioDef> Scenarios { get; } = new List<ScenarioDef>();
+        /// <summary>Watch Window cells, saved with the workbook like Excel.</summary>
+        public List<(string Sheet, string Cell)> Watches { get; } = new List<(string Sheet, string Cell)>();
         public event Action Changed;
 
         static int _untitled;
@@ -140,7 +142,9 @@ namespace ValcoSpreadsheets.Model
         {
             Extras = new BookExtras();
             Scenarios.Clear();
+            Watches.Clear();
             if (x == null) return;
+            Watches.AddRange(x.Watches);
             Extras.Pivots.AddRange(x.Pivots);
             Extras.DataTables.AddRange(x.DataTables);
             Scenarios.AddRange(x.Scenarios);
@@ -223,7 +227,7 @@ namespace ValcoSpreadsheets.Model
                         var charts = ChartStore.For(this).Where(c => Wb.Worksheets.Any(w => w.Name == c.Sheet)).ToList();
                         ChartIO.Write(tmp, charts, Wb);
                         var sheets = new HashSet<string>(Wb.Worksheets.Select(w => w.Name), StringComparer.OrdinalIgnoreCase);
-                        ExtrasIO.Write(tmp, Wb, Extras.Pivots, Extras.DataTables.Where(d => sheets.Contains(d.Sheet)), Scenarios.Where(sc => sheets.Contains(sc.Sheet)));
+                        ExtrasIO.Write(tmp, Wb, Extras.Pivots, Extras.DataTables.Where(d => sheets.Contains(d.Sheet)), Scenarios.Where(sc => sheets.Contains(sc.Sheet)), Watches.Where(w => sheets.Contains(w.Sheet)));
                         if ((fmt == BookFormat.Xlsm || fmt == BookFormat.Xltm) && VbaProject != null) Macros.Inject(tmp, VbaProject, fmt == BookFormat.Xltm);
                         break;
                 }

@@ -300,9 +300,20 @@ namespace ValcoSpreadsheets
                         RB.Small("IconTable", "Create from Selection", CreateNamesFromSelection, "Automatically generate names from the selected cells."))))
                 .Add(RB.Group("Formula Auditing", null,
                     RB.Stack(
+                        RB.Small("IconTracePrecedents", "Trace Precedents", TracePrecedents, "Show arrows that indicate what cells affect the value of the currently selected cell."),
+                        RB.Small("IconTraceDependents", "Trace Dependents", TraceDependents, "Show arrows that indicate what cells are affected by the value of the currently selected cell."),
+                        RB.Split("IconRemoveArrows", "Remove Arrows", () => RemoveArrows(null), () => RB.Menu(
+                            RB.MI("Remove Arrows", () => RemoveArrows(null), "IconRemoveArrows"),
+                            RB.MI("Remove Precedent Arrows", () => RemoveArrows(false)),
+                            RB.MI("Remove Dependent Arrows", () => RemoveArrows(true))), "Remove the arrows drawn by Trace Precedents or Trace Dependents.", false)),
+                    RB.Stack(
                         RB.Toggle("IconFormula", "Show Formulas", b => { G.ShowFormulas = b; G.Redraw(); }, "Display the formula in each cell instead of the resulting value. (Ctrl+`)"),
-                        RB.Small("IconWarning", "Error Checking", ErrorChecking, "Check for common errors that occur in formulas."),
-                        RB.Small("IconPreviewResults", "Evaluate Formula", EvaluateFormulaDialog, "Evaluate each part of the formula to see its value."))))
+                        RB.Split("IconWarning", "Error Checking", ErrorChecking, () => RB.Menu(
+                            RB.MI("Error Checking...", ErrorChecking, "IconWarning"),
+                            RB.MI("Trace Error", TraceError),
+                            CircularMenu()), "Check for common errors that occur in formulas.", false),
+                        RB.Small("IconPreviewResults", "Evaluate Formula", EvaluateFormulaDialog, "Evaluate each part of the formula to see its value.")),
+                    RB.Large("IconWatchWindow", "Watch\nWindow", ShowWatchWindow, "Monitor the values of certain cells as changes are made to the sheet.")))
                 .Add(RB.Group("Calculation", null,
                     RB.Large("IconCalcNow", "Calculate\nNow", CalculateNow, "Calculate the entire workbook now. (F9)")));
 

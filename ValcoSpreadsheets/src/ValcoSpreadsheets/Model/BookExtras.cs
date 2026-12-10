@@ -91,6 +91,8 @@ namespace ValcoSpreadsheets.Model
             public List<PivotInfo> Pivots = new();
             public List<DataTableDef> DataTables = new();
             public List<ScenarioDef> Scenarios = new();
+            /// <summary>Watch Window cells (sheet, A1 address).</summary>
+            public List<(string Sheet, string Cell)> Watches = new();
             /// <summary>Cached values of data table result cells: sheet -> (row, col) -> value.</summary>
             public Dictionary<string, Dictionary<(int, int), XLCellValue>> TableValues = new();
             public int PivotParts;
@@ -187,6 +189,10 @@ namespace ValcoSpreadsheets.Model
                         foreach (var ic in s.Elements(M + "inputCells")) sd.Inputs.Add(((string)ic.Attribute("r"), (string)ic.Attribute("val") ?? ""));
                         if (sd.Name != null) res.Scenarios.Add(sd);
                     }
+                var watches = x.Root.Element(M + "cellWatches");
+                if (watches != null)
+                    foreach (var w in watches.Elements(M + "cellWatch"))
+                        if ((string)w.Attribute("r") is string wr && wr.Length > 0) res.Watches.Add((name, wr));
             }
             return res;
         }
@@ -236,13 +242,15 @@ namespace ValcoSpreadsheets.Model
         /// Finishes a saved .xlsx: drops PivotTable parts ClosedXML left behind, and writes report filter selections,
         /// data tables and scenarios (ClosedXML keeps none of them).
         /// </summary>
-        public static void Write(string path, XLWorkbook wb, IEnumerable<PivotInfo> pivots, IEnumerable<DataTableDef> tables, IEnumerable<ScenarioDef> scenarios)
+        public static void Write(string path, XLWorkbook wb, IEnumerable<PivotInfo> pivots, IEnumerable<DataTableDef> tables, IEnumerable<ScenarioDef> scenarios,
+            IEnumerable<(string Sheet, string Cell)> watches = null)
         {
             using var doc = SpreadsheetDocument.Open(path, true);
-            Write(doc, wb, pivots, tables, scenarios);
+            Write(doc, wb, pivots, tables, scenarios, watches);
         }
 
-        public static void Write(SpreadsheetDocument doc, XLWorkbook wb, IEnumerable<PivotInfo> pivots, IEnumerable<DataTableDef> tables, IEnumerable<ScenarioDef> scenarios)
+        public static void Write(SpreadsheetDocument doc, XLWorkbook wb, IEnumerable<PivotInfo> pivots, IEnumerable<DataTableDef> tables, IEnumerable<ScenarioDef> scenarios,
+            IEnumerable<(string Sheet, string Cell)> watches = null)
         {
             var wbp = doc.WorkbookPart;
             if (wbp == null) return;
@@ -252,13 +260,15 @@ namespace ValcoSpreadsheets.Model
             if (pvs.Count > 0) WriteSelections(wbp, wbx, pvs);
             var dts = (tables ?? Enumerable.Empty<DataTableDef>()).ToList();
             var scs = (scenarios ?? Enumerable.Empty<ScenarioDef>()).ToList();
-            if (dts.Count == 0 && scs.Count == 0) return;
+            var wts = (watches ?? Enumerable.Empty<(string Sheet, string Cell)>()).ToList();
+            if (dts.Count == 0 && scs.Count == 0 && wts.Count == 0) return;
             foreach (var sh in wbx.Root.Element(M + "sheets")?.Elements(M + "sheet") ?? Enumerable.Empty<XElement>())
             {
                 string name = (string)sh.Attribute("name");
                 var myTables = dts.Where(d => string.Equals(d.Sheet, name, StringComparison.OrdinalIgnoreCase)).ToList();
                 var myScen = scs.Where(s => string.Equals(s.Sheet, name, StringComparison.OrdinalIgnoreCase)).ToList();
-                if (myTables.Count == 0 && myScen.Count == 0) continue;
+                var myWatch = wts.Where(w => string.Equals(w.Sheet, name, StringComparison.OrdinalIgnoreCase)).Select(w => w.Cell).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                if (myTables.Count == 0 && myScen.Count == 0 && myWatch.Count == 0) continue;
                 string rid = (string)sh.Attribute(XName.Get("id", "http://schemas.openxmlformats.org/officeDocument/2006/relationships"));
                 if (!(TryPart(wbp, rid) is WorksheetPart wsp)) continue;
                 var x = Load(wsp);
@@ -294,6 +304,16 @@ namespace ValcoSpreadsheets.Model
                     // CT_Worksheet order: sheetData, sheetCalcPr, sheetProtection, protectedRanges, scenarios, autoFilter...
                     var after = root.Elements().LastOrDefault(e => e.Name.LocalName is "sheetData" or "sheetCalcPr" or "sheetProtection" or "protectedRanges");
                     if (after != null) after.AddAfterSelf(el); else root.Add(el);
+                }
+
+                root.Elements(M + "cellWatches").Remove();
+                if (myWatch.Count > 0)
+                {
+                    var el = new XElement(M + "cellWatches", myWatch.Select(c => new XElement(M + "cellWatch", new XAttribute("r", c))));
+                    // CT_Worksheet order: ... rowBreaks, colBreaks, customProperties, cellWatches, ignoredErrors, smartTags, drawing ...
+                    var later = new HashSet<string> { "ignoredErrors", "smartTags", "drawing", "legacyDrawing", "legacyDrawingHF", "drawingHF", "picture", "oleObjects", "controls", "webPublishItems", "tableParts", "extLst" };
+                    var before = root.Elements().FirstOrDefault(e => later.Contains(e.Name.LocalName));
+                    if (before != null) before.AddBeforeSelf(el); else root.Add(el);
                 }
 
                 using (var s = wsp.GetStream(FileMode.Create, FileAccess.Write)) x.Save(s);
