@@ -599,6 +599,7 @@ namespace ValcoSpreadsheets.Grid
                 }
             }
 
+            if (PageBreakPreview && Pages != null) DrawPageBreaks(dc, cellArea);
             if (Traces != null && Traces.Arrows.Count > 0) DrawTraces(dc);
 
             // ---- frozen pane lines
@@ -636,6 +637,73 @@ namespace ValcoSpreadsheets.Grid
                 return Color.FromRgb((byte)((bg.R * 3 + pc.R) / 4), (byte)((bg.G * 3 + pc.G) / 4), (byte)((bg.B * 3 + pc.B) / 4));
             }
             catch { return null; }
+        }
+
+        // ===================================================================== Page Break Preview
+        /// <summary>Page Break Preview: the print area, page numbers and page breaks (blue: dashed automatic, solid manual) drawn over the cells.</summary>
+        public bool PageBreakPreview;
+        public PageGrid Pages;
+        public HashSet<int> ManualRowBreaks = new(), ManualColBreaks = new();
+        /// <summary>A page break was dragged: (row break?, the break it was (last row/column before it, 0 for the print area edge), where it goes now).</summary>
+        public event Action<bool, int, int> PageBreakMoved;
+        (bool Row, int Index)? _breakDrag;
+        double _breakDragAt;
+        static readonly Brush OutsideArea = Frozen(new SolidColorBrush(Color.FromArgb(0xB0, 0x9A, 0x9A, 0x9A)));
+        static readonly Brush PageNumberBrush = Frozen(new SolidColorBrush(Color.FromArgb(0x50, 0x70, 0x70, 0x70)));
+        static readonly Brush BreakBlue = Frozen(new SolidColorBrush(Color.FromRgb(0x32, 0x50, 0xC8)));
+
+        void DrawPageBreaks(DrawingContext dc, Rect cellArea)
+        {
+            var area = Pages.Area;
+            var ar = CellRectPx(area);
+            var outside = new CombinedGeometry(GeometryCombineMode.Exclude, new RectangleGeometry(cellArea), new RectangleGeometry(ar));
+            dc.DrawGeometry(OutsideArea, null, outside);
+            dc.PushClip(new RectangleGeometry(cellArea));
+            // page numbers
+            int n = 0;
+            foreach (var pg in Pages.Pages)
+            {
+                n++;
+                var pr = CellRectPx(new CellRect(pg.R1, pg.C1, pg.R2, pg.C2));
+                var vis = Rect.Intersect(pr, cellArea);
+                if (vis.IsEmpty || vis.Width < 30 || vis.Height < 20) continue;
+                double size = Math.Clamp(Math.Min(pr.Width, pr.Height) / 5, 14, 72);
+                var ft = new FormattedText("Page " + n, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, new Typeface(new FontFamily("Calibri"), FontStyles.Normal, FontWeights.Bold, FontStretches.Normal), size, PageNumberBrush, 1.0);
+                dc.DrawText(ft, new Point(pr.X + (pr.Width - ft.Width) / 2, pr.Y + (pr.Height - ft.Height) / 2));
+            }
+            var solid = new Pen(BreakBlue, 2.5);
+            var dashed = new Pen(BreakBlue, 2.5) { DashStyle = new DashStyle(new double[] { 2, 1.5 }, 0) };
+            for (int i = 0; i < Pages.RowPages.Count - 1; i++)
+            {
+                int last = Pages.RowPages[i].Item2;
+                double y = RowY(last + 1);
+                dc.DrawLine(ManualRowBreaks.Contains(last) ? solid : dashed, new Point(ar.X, y), new Point(ar.Right, y));
+            }
+            for (int i = 0; i < Pages.ColPages.Count - 1; i++)
+            {
+                int last = Pages.ColPages[i].Item2;
+                double x = ColX(last + 1);
+                dc.DrawLine(ManualColBreaks.Contains(last) ? solid : dashed, new Point(x, ar.Y), new Point(x, ar.Bottom));
+            }
+            dc.DrawRectangle(null, new Pen(BreakBlue, 3), ar);
+            if (_breakDrag.HasValue)
+            {
+                var pen = new Pen(Brushes.DimGray, 2) { DashStyle = DashStyles.Dash };
+                if (_breakDrag.Value.Row) dc.DrawLine(pen, new Point(ar.X, _breakDragAt), new Point(ar.Right, _breakDragAt));
+                else dc.DrawLine(pen, new Point(_breakDragAt, ar.Y), new Point(_breakDragAt, ar.Bottom));
+            }
+            dc.Pop();
+        }
+
+        /// <summary>The page break line under the mouse in Page Break Preview.</summary>
+        (bool Row, int Index)? BreakAt(Point p)
+        {
+            if (!PageBreakPreview || Pages == null || p.X < HeaderW || p.Y < HeaderH) return null;
+            var ar = CellRectPx(Pages.Area);
+            if (p.X < ar.X - 4 || p.X > ar.Right + 4 || p.Y < ar.Y - 4 || p.Y > ar.Bottom + 4) return null;
+            for (int i = 0; i < Pages.RowPages.Count - 1; i++) { int last = Pages.RowPages[i].Item2; if (Math.Abs(p.Y - RowY(last + 1)) <= 4) return (true, last); }
+            for (int i = 0; i < Pages.ColPages.Count - 1; i++) { int last = Pages.ColPages[i].Item2; if (Math.Abs(p.X - ColX(last + 1)) <= 4) return (false, last); }
+            return null;
         }
 
         /// <summary>Trace Precedents/Dependents arrows (shared by the window; drawn for the arrows that touch this sheet).</summary>
@@ -1270,6 +1338,17 @@ namespace ValcoSpreadsheets.Grid
             base.OnMouseMove(e);
             var p = e.GetPosition(this);
             _lastMouse = p;
+            if (_breakDrag.HasValue)
+            {
+                _breakDragAt = _breakDrag.Value.Row ? p.Y : p.X;
+                InvalidateVisual();
+                return;
+            }
+            if (_drag == Drag.None && BreakAt(p) is { } hb)
+            {
+                Cursor = hb.Row ? Cursors.SizeNS : Cursors.SizeWE;
+                return;
+            }
             if (_drag == Drag.None)
             {
                 Cursor c = null;
@@ -1373,6 +1452,16 @@ namespace ValcoSpreadsheets.Grid
             var p = e.GetPosition(this);
             bool shift = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift), ctrl = Keyboard.Modifiers.HasFlag(ModifierKeys.Control);
             BuildLanes();
+
+            // Page Break Preview: drag a page break
+            if (Mode == EditMode.Ready && BreakAt(p) is { } br)
+            {
+                _breakDrag = br;
+                _breakDragAt = br.Row ? p.Y : p.X;
+                CaptureMouse();
+                e.Handled = true;
+                return;
+            }
 
             // formula editing: clicking a cell inserts a reference
             if ((Mode == EditMode.Enter || Mode == EditMode.Edit || Mode == EditMode.Point) && WantsReference?.Invoke() == true && p.X > HeaderW && p.Y > HeaderH)
@@ -1487,6 +1576,19 @@ namespace ValcoSpreadsheets.Grid
         protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
         {
             base.OnMouseLeftButtonUp(e);
+            if (_breakDrag.HasValue)
+            {
+                var b = _breakDrag.Value;
+                _breakDrag = null;
+                ReleaseMouseCapture();
+                var (row, col) = CellAt(e.GetPosition(this));
+                int to;
+                if (b.Row) { var y = e.GetPosition(this).Y; to = row <= 0 ? b.Index : (y - RowY(row) < Layout.Rows.Size(row) * Zoom / 2 ? row - 1 : row); }
+                else { var x = e.GetPosition(this).X; to = col <= 0 ? b.Index : (x - ColX(col) < Layout.Cols.Size(col) * Zoom / 2 ? col - 1 : col); }
+                InvalidateVisual();
+                if (to != b.Index) PageBreakMoved?.Invoke(b.Row, b.Index, to);
+                return;
+            }
             EndDrag();
         }
 

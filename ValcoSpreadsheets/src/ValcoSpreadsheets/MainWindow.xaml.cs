@@ -132,6 +132,7 @@ namespace ValcoSpreadsheets
             index = Math.Clamp(index, 1, _book.Wb.Worksheets.Count);
             G.Attach(_book, index);
             _book.ActiveSheetForExport = WS;
+            RefreshViewMode();
             BuildTabs();
             _zoomSync = true;
             ZoomSlider.Value = Math.Round(G.Zoom * 100);
@@ -631,6 +632,7 @@ namespace ValcoSpreadsheets
             AutoRecalcDataTables();
             ClearTracesAfterEdit();
             RefreshWatches();
+            RefreshViewMode();
             if (structure || rowsChanged) G.Relayout(); else G.Redraw();
             UpdateTitle();
             QueueSync();
@@ -1132,6 +1134,7 @@ namespace ValcoSpreadsheets
             ZoomText.Text = Math.Round(z * 100) + "%";
             G.Relayout();
             if (G.IsEditing) G.PositionEditor();
+            if (_viewMode == SheetViewMode.PageLayout) _pageLayout?.QueueRebuild();
         }
 
         void ZoomSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)

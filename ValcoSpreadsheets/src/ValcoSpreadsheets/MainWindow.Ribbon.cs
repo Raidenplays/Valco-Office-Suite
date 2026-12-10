@@ -360,7 +360,9 @@ namespace ValcoSpreadsheets
             CkHeadings2 = Check("Headings", b => { G.ShowHeadings = b; WS.ShowRowColHeaders = b; G.Relayout(); SyncSheetToggles(); });
             var view = new RibbonTab("View")
                 .Add(RB.Group("Workbook Views", null,
-                    RB.Large("IconNormalView", "Normal", () => { }, "View the document in Normal view."),
+                    RB.Large("IconNormalView", "Normal", () => SetViewMode(SheetViewMode.Normal), "View the document in Normal view."),
+                    RB.Large("IconPageLayoutView", "Page\nLayout", () => SetViewMode(SheetViewMode.PageLayout), "View the document as it will appear on the printed page. Use this view to see where pages begin and end and to view any headers or footers on the page."),
+                    RB.Large("IconPageBreakPreview", "Page Break\nPreview", () => SetViewMode(SheetViewMode.PageBreakPreview), "View a preview of where pages will break when the document is printed."),
                     RB.Large("IconPreview", "Print\nPreview", PrintPreview, "See how the sheet will look when printed."),
                     RB.Large("IconFullScreen", "Full\nScreen", ToggleFullScreen, "View the document in Full Screen Mode.")))
                 .Add(RB.Group("Show/Hide", null, RB.Stack(CkGridlines2, CkFormulaBar, CkHeadings2)))
@@ -411,10 +413,9 @@ namespace ValcoSpreadsheets
                 b.Click += (s, e) => a();
                 return b;
             }
-            ViewButtons.Children.Add(V("IconNormalView", "Normal", true, () => { }));
-            ViewButtons.Children.Add(V("IconPageLayoutView", "Print Preview", false, PrintPreview));
-            ViewButtons.Children.Add(V("IconPageBreakPreview", "Page Setup", false, PageSetupDialogShow));
-            foreach (ToggleButton b in ViewButtons.Children) b.Click += (s, e) => { foreach (ToggleButton x in ViewButtons.Children) x.IsChecked = x == ViewButtons.Children[0]; };
+            ViewButtons.Children.Add(V("IconNormalView", "Normal", true, () => SetViewMode(SheetViewMode.Normal)));
+            ViewButtons.Children.Add(V("IconPageLayoutView", "Page Layout", false, () => SetViewMode(SheetViewMode.PageLayout)));
+            ViewButtons.Children.Add(V("IconPageBreakPreview", "Page Break Preview", false, () => SetViewMode(SheetViewMode.PageBreakPreview)));
         }
 
         static DataTemplate FontItemTemplate()

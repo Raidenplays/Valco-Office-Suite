@@ -65,9 +65,109 @@ namespace ValcoSpreadsheets
         }
     }
 
+    /// <summary>How a sheet splits into pages: shared by printing, Page Break Preview and Page Layout view.</summary>
+    public class PageGrid
+    {
+        public CellRect Area;
+        public List<(int, int)> RowPages = new(), ColPages = new();
+        public double Scale = 1;
+        /// <summary>Pages in print order.</summary>
+        public List<(int R1, int R2, int C1, int C2)> Pages = new();
+        /// <summary>Where each printed page sits on paper: the rows and columns drawn (repeated ones included) and the offset/scale of the body.</summary>
+        public List<PageMap> Maps = new();
+    }
+
+    public class PageMap
+    {
+        public int Index;
+        public List<int> Rows, Cols;
+        public double OffsetX, OffsetY, Scale, HeadW, HeadH;
+        public Dictionary<int, double> Xs = new(), Ys = new();
+
+        /// <summary>The cell under a point on the page (in page pixels), or null.</summary>
+        public (int Row, int Col)? CellAt(Point p, SheetLayout layout)
+        {
+            double x = (p.X - OffsetX) / Scale, y = (p.Y - OffsetY) / Scale;
+            int row = 0, col = 0;
+            foreach (var r in Rows) if (Ys.TryGetValue(r, out var yy) && y >= yy && y < yy + layout.Rows.Size(r)) { row = r; break; }
+            foreach (var c in Cols) if (Xs.TryGetValue(c, out var xx) && x >= xx && x < xx + layout.Cols.Size(c)) { col = c; break; }
+            return row > 0 && col > 0 ? (row, col) : null;
+        }
+
+        /// <summary>The cell's box on the page (in page pixels).</summary>
+        public Rect? BoxOf(int row, int col, SheetLayout layout)
+        {
+            if (!Xs.TryGetValue(col, out var x) || !Ys.TryGetValue(row, out var y)) return null;
+            return new Rect(OffsetX + x * Scale, OffsetY + y * Scale, layout.Cols.Size(col) * Scale, layout.Rows.Size(row) * Scale);
+        }
+    }
+
     /// <summary>Splits a sheet into printed pages and draws each one.</summary>
     public static class SheetPrinter
     {
+        /// <summary>Works out the pages without drawing them.</summary>
+        public static PageGrid Paginate(IXLWorksheet ws, SheetLayout layout, PrintSetup s)
+        {
+            var g = new PageGrid();
+            var area = s.Selection ?? s.Area ?? UsedArea(ws);
+            g.Area = area;
+            double pageW = s.PageW, pageH = s.PageH;
+            double bodyW = pageW - (s.Left + s.Right) * 96, bodyH = pageH - (s.Top + s.Bottom) * 96;
+            double headW = s.Headings ? 30 : 0, headH = s.Headings ? 18 : 0;
+            var repRows = s.RepeatRow1 > 0 ? Enumerable.Range(s.RepeatRow1, Math.Max(1, s.RepeatRow2 - s.RepeatRow1 + 1)).ToList() : new List<int>();
+            var repCols = s.RepeatCol1 > 0 ? Enumerable.Range(s.RepeatCol1, Math.Max(1, s.RepeatCol2 - s.RepeatCol1 + 1)).ToList() : new List<int>();
+            double repH = repRows.Sum(r => layout.Rows.Size(r)), repW = repCols.Sum(c => layout.Cols.Size(c));
+            double scale = s.Scale / 100.0;
+            double totalW = Enumerable.Range(area.C1, area.Cols).Sum(c => layout.Cols.Size(c)), totalH = 0;
+            for (int r = area.R1; r <= area.R2; r++) totalH += layout.Rows.Size(r);
+            if (s.PagesWide > 0 || s.PagesTall > 0)
+            {
+                double sw = s.PagesWide > 0 ? (bodyW * s.PagesWide) / (totalW + headW * s.PagesWide + repW * s.PagesWide) : double.MaxValue;
+                double sh = s.PagesTall > 0 ? (bodyH * s.PagesTall) / (totalH + headH * s.PagesTall + repH * s.PagesTall) : double.MaxValue;
+                scale = Math.Clamp(Math.Min(Math.Min(sw, sh), 1.0), 0.1, 4);
+            }
+            g.Scale = scale;
+            double availW = bodyW / scale - headW - repW, availH = bodyH / scale - headH - repH;
+            g.ColPages = Split(area.C1, area.C2, layout.Cols, availW, s.ColBreaks);
+            g.RowPages = Split(area.R1, area.R2, layout.Rows, availH, s.RowBreaks);
+            if (s.OverThenDown) foreach (var rp in g.RowPages) foreach (var cp in g.ColPages) g.Pages.Add((rp.Item1, rp.Item2, cp.Item1, cp.Item2));
+            else foreach (var cp in g.ColPages) foreach (var rp in g.RowPages) g.Pages.Add((rp.Item1, rp.Item2, cp.Item1, cp.Item2));
+            int n = 0;
+            foreach (var pg in g.Pages)
+            {
+                var rows = repRows.Where(r => r < pg.R1).Concat(Enumerable.Range(pg.R1, pg.R2 - pg.R1 + 1)).Where(r => !layout.Rows.IsHidden(r)).ToList();
+                var cols = repCols.Where(c => c < pg.C1).Concat(Enumerable.Range(pg.C1, pg.C2 - pg.C1 + 1)).Where(c => !layout.Cols.IsHidden(c)).ToList();
+                double contentW = (headW + cols.Sum(c => layout.Cols.Size(c))) * scale, contentH = (headH + rows.Sum(r => layout.Rows.Size(r))) * scale;
+                var m = new PageMap
+                {
+                    Index = n++, Rows = rows, Cols = cols, Scale = scale, HeadW = headW, HeadH = headH,
+                    OffsetX = s.Left * 96 + (s.CenterH ? Math.Max(0, (bodyW - contentW) / 2) : 0),
+                    OffsetY = s.Top * 96 + (s.CenterV ? Math.Max(0, (bodyH - contentH) / 2) : 0),
+                };
+                double x = headW; foreach (var c in cols) { m.Xs[c] = x; x += layout.Cols.Size(c); }
+                double y = headH; foreach (var r in rows) { m.Ys[r] = y; y += layout.Rows.Size(r); }
+                g.Maps.Add(m);
+            }
+            return g;
+        }
+
+        /// <summary>Draws one page (paper, cells, header and footer) for the Page Layout view.</summary>
+        public static DrawingGroup DrawSinglePage(Book book, IXLWorksheet ws, SheetLayout layout, PrintSetup s, PageGrid g, int index)
+        {
+            var m = g.Maps[index];
+            var drawing = new DrawingGroup();
+            using (var dc = drawing.Open())
+            {
+                dc.DrawRectangle(Brushes.White, null, new Rect(0, 0, s.PageW, s.PageH));
+                dc.PushTransform(new TranslateTransform(m.OffsetX, m.OffsetY));
+                dc.PushTransform(new ScaleTransform(m.Scale, m.Scale));
+                DrawPage(dc, book, ws, layout, m.Rows, m.Cols, s, m.HeadW, m.HeadH);
+                dc.Pop(); dc.Pop();
+                DrawHeaderFooter(dc, s, index + 1, g.Pages.Count, book, ws, s.PageW, s.PageH);
+            }
+            return drawing;
+        }
+
         public static FixedDocument BuildDocument(Book book, IXLWorksheet ws, SheetLayout layout, PrintSetup s, double printableW = 0, double printableH = 0)
         {
             var doc = new FixedDocument();
@@ -128,7 +228,7 @@ namespace ValcoSpreadsheets
             return doc;
         }
 
-        static CellRect UsedArea(IXLWorksheet ws)
+        public static CellRect UsedArea(IXLWorksheet ws)
         {
             var used = ws.RangeUsed(XLCellsUsedOptions.All);
             if (used == null) return new CellRect(1, 1, 1, 1);

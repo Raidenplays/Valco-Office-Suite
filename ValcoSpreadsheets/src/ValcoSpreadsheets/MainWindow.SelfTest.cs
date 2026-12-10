@@ -177,6 +177,17 @@ namespace ValcoSpreadsheets
             Valco.UI.OfficeTheme.Apply("Blue"); Pump();
             T(true, "every colour scheme applies");
 
+            // ---- Page Break Preview and Page Layout
+            SetViewMode(SheetViewMode.PageBreakPreview); Pump();
+            T(G.PageBreakPreview && G.Pages != null && G.Pages.Pages.Count >= 1, "Page Break Preview has pages");
+            MovePageBreak(true, 0, 1); Pump();
+            T(WS.PageSetup.RowBreaks.Contains(1), "dragged page break becomes a manual break");
+            UndoCmd(); Pump();
+            SetViewMode(SheetViewMode.PageLayout); Pump();
+            T(_pageLayout != null && _pageLayout.IsVisible, "Page Layout view shows pages");
+            SetViewMode(SheetViewMode.Normal); Pump();
+            T(Sheet.IsVisible && !G.PageBreakPreview, "back to Normal view");
+
             // ---- save, reopen
             var path = Path.Combine(Path.GetTempPath(), "valco-selftest-" + Guid.NewGuid().ToString("N") + ".xlsx");
             try
