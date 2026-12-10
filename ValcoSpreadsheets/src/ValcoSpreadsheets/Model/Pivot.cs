@@ -36,12 +36,18 @@ namespace ValcoSpreadsheets.Model
         public List<string> Rows = new();
         public List<PivotValueField> Values = new();
         public bool GrandRows = true, GrandCols = true, Subtotals = true;
+        /// <summary>Row and column label items unchecked in the field's filter (field -> item texts); they're left out of the report and its totals.</summary>
+        public Dictionary<string, List<string>> Hidden = new(StringComparer.OrdinalIgnoreCase);
 
         public PivotSpec Clone() => new PivotSpec
         {
             Name = Name, Filters = Filters.Select(f => f.Clone()).ToList(), Columns = Columns.ToList(), Rows = Rows.ToList(),
-            Values = Values.Select(v => v.Clone()).ToList(), GrandRows = GrandRows, GrandCols = GrandCols, Subtotals = Subtotals
+            Values = Values.Select(v => v.Clone()).ToList(), GrandRows = GrandRows, GrandCols = GrandCols, Subtotals = Subtotals,
+            Hidden = new Dictionary<string, List<string>>(Hidden.Where(kv => kv.Value != null && kv.Value.Count > 0).ToDictionary(kv => kv.Key, kv => kv.Value.ToList(), StringComparer.OrdinalIgnoreCase), StringComparer.OrdinalIgnoreCase)
         };
+
+        /// <summary>The hidden items of a row or column field (empty when all are shown).</summary>
+        public List<string> HiddenOf(string field) => Hidden.TryGetValue(field, out var h) && h != null ? h : new List<string>();
 
         public bool Uses(string field) =>
             Filters.Any(f => Same(f.Source, field)) || Columns.Any(c => Same(c, field)) || Rows.Any(r => Same(r, field)) || Values.Any(v => Same(v.Source, field));
@@ -71,6 +77,7 @@ namespace ValcoSpreadsheets.Model
             Columns.RemoveAll(c => Same(c, field));
             Rows.RemoveAll(r => Same(r, field));
             Values.RemoveAll(v => Same(v.Source, field));
+            Hidden.Remove(field);
         }
     }
 
@@ -284,6 +291,15 @@ namespace ValcoSpreadsheets.Model
                 if (i < 0) continue;
                 var t = PivotSource.ItemText(rec[i]);
                 if (!f.Selected.Any(s => string.Equals(s, t, StringComparison.OrdinalIgnoreCase))) return false;
+            }
+            foreach (var kv in spec.Hidden)
+            {
+                if (kv.Value == null || kv.Value.Count == 0) continue;
+                if (!spec.Rows.Any(x => PivotSpec.Same(x, kv.Key)) && !spec.Columns.Any(x => PivotSpec.Same(x, kv.Key))) continue;
+                int i = src.IndexOf(kv.Key);
+                if (i < 0) continue;
+                var t = PivotSource.ItemText(rec[i]);
+                if (kv.Value.Any(s => string.Equals(s, t, StringComparison.OrdinalIgnoreCase))) return false;
             }
             return true;
         }

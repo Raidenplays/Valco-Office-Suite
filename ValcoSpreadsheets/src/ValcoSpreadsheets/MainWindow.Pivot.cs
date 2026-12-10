@@ -123,9 +123,20 @@ namespace ValcoSpreadsheets
                 if (_boundPivot == null) return;
                 var src = PivotSheet.ReadSource(_book.Wb, _boundPivot);
                 if (src == null) return;
+                var items = PivotEngine.Items(src, field);
                 var cur = _fieldList.Spec.Filters.FirstOrDefault(f => PivotSpec.Same(f.Source, field));
-                var d = new PivotItemsDialog(this, field, PivotEngine.Items(src, field), cur?.Selected);
-                if (d.ShowDialog() == true) _fieldList.SetFilter(field, d.Selected);
+                if (cur != null)
+                {
+                    var d = new PivotItemsDialog(this, field, items, cur.Selected);
+                    if (d.ShowDialog() == true) _fieldList.SetFilter(field, d.Selected);
+                    return;
+                }
+                // a row or column field: the checked items are the ones shown
+                var hidden = _fieldList.Spec.HiddenOf(field);
+                var shown = hidden.Count == 0 ? null : items.Where(i => !hidden.Any(h => string.Equals(h, i, StringComparison.OrdinalIgnoreCase))).ToList();
+                var dlg = new PivotItemsDialog(this, field, items, shown);
+                if (dlg.ShowDialog() == true)
+                    _fieldList.SetHidden(field, dlg.Selected == null ? null : items.Where(i => !dlg.Selected.Any(x => string.Equals(x, i, StringComparison.OrdinalIgnoreCase))).ToList());
             };
         }
 
@@ -575,6 +586,8 @@ namespace ValcoSpreadsheets
                 }
                 else if (field != null)
                 {
+                    if (spec.Rows.Any(x => PivotSpec.Same(x, field)) || spec.Columns.Any(x => PivotSpec.Same(x, field)))
+                        m.Items.Add(PivotItemFilterMenu(info, field));
                     m.Items.Add(RB.MI("Remove \"" + field + "\"", () => Cmd(() =>
                     {
                         var s2 = PivotSheet.ReadSpec(PivotSheet.Find(_book.Wb, info), info);
@@ -587,6 +600,50 @@ namespace ValcoSpreadsheets
             }
             m.Items.Add(RB.MI(_fieldListOn ? "Hide Field List" : "Show Field List", () => { _fieldListOn = !_fieldListOn; SyncPivotUi(); }));
             m.Items.Add(new Separator());
+        }
+
+        /// <summary>Filter on a row/column label: keep or hide the selected items, or show them all again.</summary>
+        MenuItem PivotItemFilterMenu(PivotInfo info, string field)
+        {
+            var menu = new MenuItem { Header = "Filter", Icon = Ico("IconFilter") };
+            var picked = G.View.Selection.SelectMany(r => Enumerable.Range(r.R1, Math.Min(r.Rows, 500)).SelectMany(row => Enumerable.Range(r.C1, Math.Min(r.Cols, 50)).Select(col => WS.Cell(row, col).GetFormattedString())))
+                .Where(t => !string.IsNullOrEmpty(t)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            List<string> Items()
+            {
+                var src = PivotSheet.ReadSource(_book.Wb, info);
+                return src == null ? new List<string>() : PivotEngine.Items(src, field);
+            }
+            void Set(Func<List<string>, List<string>, List<string>> hidden, string undo)
+            {
+                Cmd(() =>
+                {
+                    var s2 = PivotSheet.ReadSpec(PivotSheet.Find(_book.Wb, info), info);
+                    var all = Items();
+                    var sel = all.Where(i => picked.Any(p => string.Equals(p, i, StringComparison.OrdinalIgnoreCase))).ToList();
+                    var h = hidden(all, sel).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                    if (h.Count >= all.Count) { Warn("You must keep at least one item."); return; }
+                    if (h.Count == 0) s2.Hidden.Remove(field); else s2.Hidden[field] = h;
+                    ApplyPivot(info, s2, undo);
+                });
+            }
+            menu.Items.Add(RB.MI("Keep Only Selected Items", () => Set((all, sel) => sel.Count == 0 ? new List<string>() : all.Except(sel, StringComparer.OrdinalIgnoreCase).ToList(), "Filter")));
+            menu.Items.Add(RB.MI("Hide Selected Items", () => Set((all, sel) => PivotSheet.ReadSpec(PivotSheet.Find(_book.Wb, info), info).HiddenOf(field).Concat(sel).ToList(), "Filter")));
+            menu.Items.Add(new Separator());
+            menu.Items.Add(RB.MI("Select Items...", () => Cmd(() =>
+            {
+                var s2 = PivotSheet.ReadSpec(PivotSheet.Find(_book.Wb, info), info);
+                var all = Items();
+                var hidden = s2.HiddenOf(field);
+                var d = new PivotItemsDialog(this, field, all, hidden.Count == 0 ? null : all.Where(i => !hidden.Any(x => string.Equals(x, i, StringComparison.OrdinalIgnoreCase))).ToList());
+                if (d.ShowDialog() != true) return;
+                if (d.Selected == null) s2.Hidden.Remove(field);
+                else s2.Hidden[field] = all.Where(i => !d.Selected.Any(x => string.Equals(x, i, StringComparison.OrdinalIgnoreCase))).ToList();
+                ApplyPivot(info, s2, "Filter");
+            })));
+            var clear = RB.MI("Clear Filter From \"" + field + "\"", () => Set((all, sel) => new List<string>(), "Clear Filter"), "IconClearFilter");
+            try { clear.IsEnabled = PivotSheet.ReadSpec(PivotSheet.Find(_book.Wb, info), info).HiddenOf(field).Count > 0; } catch { }
+            menu.Items.Add(clear);
+            return menu;
         }
 
         /// <summary>Typing over a PivotTable isn't allowed (Excel: "Cannot change this part of a PivotTable report.").</summary>

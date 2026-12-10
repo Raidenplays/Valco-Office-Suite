@@ -399,10 +399,10 @@ namespace ValcoSpreadsheets
                 mi.Click += (s, e) => { if (index < _spec.Values.Count) ValueSettingsRequested?.Invoke(_spec.Values[index]); };
                 m.Items.Add(mi);
             }
-            else if (z == PivotZone.Filters)
+            else
             {
                 m.Items.Add(new Separator());
-                var mi = new MenuItem { Header = "Select Items..." };
+                var mi = new MenuItem { Header = z == PivotZone.Filters ? "Select Items..." : "Filter Items..." };
                 mi.Click += (s, e) => FilterItemsRequested?.Invoke(field);
                 m.Items.Add(mi);
             }
@@ -512,6 +512,13 @@ namespace ValcoSpreadsheets
             int i = _spec.Values.FindIndex(v => PivotSpec.Same(v.Name, old.Name));
             if (i < 0) return;
             _spec.Values[i] = now;
+            Changed();
+        }
+
+        /// <summary>Row/column field filter: the unchecked items (null or empty shows them all).</summary>
+        public void SetHidden(string field, List<string> hidden)
+        {
+            if (hidden == null || hidden.Count == 0) _spec.Hidden.Remove(field); else _spec.Hidden[field] = hidden;
             Changed();
         }
 

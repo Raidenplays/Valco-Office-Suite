@@ -33,6 +33,7 @@ static class Program
             ("data table, two inputs", DataTable2D),
             ("data tables and scenarios saved and read", ExtrasRoundTrip),
             ("scenario results", ScenarioResults),
+            ("pivot row items filtered out", PivotHidden),
             ("formula references", AuditRefs),
             ("trace precedents and dependents", AuditTrace),
             ("watches saved and read", WatchRoundTrip),
@@ -439,6 +440,41 @@ static class Program
             Eq("S!B2,S!A1", string.Join(",", x.Watches.Select(w => w.Sheet + "!" + w.Cell)), "watches");
             using var wb2 = new XLWorkbook(path);
             Eq(10.0, wb2.Worksheet("S").Cell("B2").GetDouble(), "file still opens");
+        }
+        finally { try { File.Delete(path); } catch { } }
+    }
+
+    static void PivotHidden()
+    {
+        var src = Src();
+        var spec = new PivotSpec();
+        spec.Rows.Add("Region");
+        spec.Values.Add(new PivotValueField { Source = "Sales", Func = PivotFunc.Sum, Name = "Sum of Sales" });
+        spec.Hidden["Region"] = new List<string> { "north" };
+        var L = PivotEngine.Build(spec, src);
+        Eq("East", At(L, 1, 0), "East shown");
+        Eq("West", At(L, 2, 0), "North hidden");
+        Eq("Grand Total", At(L, 3, 0), "grand total row");
+        Eq("45", At(L, 3, 1), "grand total leaves the hidden item out");
+        Eq(1, spec.Clone().Hidden["Region"].Count, "clone keeps hidden items");
+
+        // in the file: h="1" on the row field's item
+        var wb = Sales(out var data);
+        var target = wb.AddWorksheet("Pivot");
+        var info = new PivotInfo { Sheet = "Pivot", Name = "PivotTable1", SourceSheet = "Data", SourceRect = new CellRect(1, 1, 7, 4) };
+        var pt = PivotSheet.Create(target, 3, 1, data.Range(1, 1, 7, 4), "PivotTable1");
+        pt = PivotSheet.WriteSpec(pt, spec, info);
+        Eq("North", string.Join(",", info.Hidden["Region"]), "hidden kept in the info");
+        var path = Path.Combine(Path.GetTempPath(), "valco-hidden-" + Guid.NewGuid().ToString("N") + ".xlsx");
+        try
+        {
+            wb.SaveAs(path);
+            ExtrasIO.Write(path, wb, new[] { info }, null, null);
+            var pi = ExtrasIO.Read(path).Pivots.Single();
+            Check(pi.Hidden.TryGetValue("Region", out var h) && h.Count == 1 && string.Equals(h[0], "North", StringComparison.OrdinalIgnoreCase), "hidden item read back: " + (pi.Hidden.TryGetValue("Region", out var hh) ? string.Join(",", hh) : "none"));
+            using var wb2 = new XLWorkbook(path);
+            var back = PivotSheet.ReadSpec(PivotSheet.All(wb2.Worksheet("Pivot")).Single(), pi);
+            Eq(1, back.HiddenOf("Region").Count, "spec after reload");
         }
         finally { try { File.Delete(path); } catch { } }
     }

@@ -20,11 +20,15 @@ namespace ValcoSpreadsheets.Model
         public CellRect Area;       // cells it fills, report filters included
         /// <summary>Report filter selections (field -> shown items). Kept here, and written into the file on save.</summary>
         public Dictionary<string, List<string>> FilterSel = new(StringComparer.OrdinalIgnoreCase);
+        /// <summary>Row and column label items that are filtered out (field -> hidden items); saved as h="1" items.</summary>
+        public Dictionary<string, List<string>> Hidden = new(StringComparer.OrdinalIgnoreCase);
         public PivotInfo Clone()
         {
             var c = (PivotInfo)MemberwiseClone();
             c.FilterSel = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
             foreach (var kv in FilterSel) c.FilterSel[kv.Key] = kv.Value?.ToList();
+            c.Hidden = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
+            foreach (var kv in Hidden) c.Hidden[kv.Key] = kv.Value?.ToList();
             return c;
         }
         public string SourceText => SourceName ?? (Quote(SourceSheet) + "!" + Abs(SourceRect));
@@ -256,7 +260,7 @@ namespace ValcoSpreadsheets.Model
             if (wbp == null) return;
             var wbx = Load(wbp);
             if (wb != null) CleanPivotParts(wbp, wbx, wb);
-            var pvs = (pivots ?? Enumerable.Empty<PivotInfo>()).Where(p => p.FilterSel.Count > 0).ToList();
+            var pvs = (pivots ?? Enumerable.Empty<PivotInfo>()).Where(p => p.FilterSel.Count > 0 || p.Hidden.Count > 0).ToList();
             if (pvs.Count > 0) WriteSelections(wbp, wbx, pvs);
             var dts = (tables ?? Enumerable.Empty<DataTableDef>()).ToList();
             var scs = (scenarios ?? Enumerable.Empty<ScenarioDef>()).ToList();
@@ -408,6 +412,17 @@ namespace ValcoSpreadsheets.Model
                     if (shown.Count > 0) info.FilterSel[names[fld]] = shown;
                 }
             }
+            // row and column fields: unchecked items
+            for (int fld = 0; fld < pfs.Count && fld < names.Count; fld++)
+            {
+                var axis = (string)pfs[fld].Attribute("axis");
+                if (axis != "axisRow" && axis != "axisCol") continue;
+                var items = pfs[fld].Element(M + "items")?.Elements(M + "item").Where(i => i.Attribute("t") == null).ToList() ?? new List<XElement>();
+                if (!items.Any(i => (string)i.Attribute("h") is "1" or "true")) continue;
+                var shared = SharedItems(cacheDef, fld);
+                var hidden = items.Where(i => (string)i.Attribute("h") is "1" or "true").Select(i => { int x = (int?)i.Attribute("x") ?? -1; return x >= 0 && x < shared.Count ? shared[x] : null; }).Where(t => t != null).ToList();
+                if (hidden.Count > 0) info.Hidden[names[fld]] = hidden;
+            }
         }
 
         static void WriteSelections(WorkbookPart wbp, XDocument wbx, List<PivotInfo> pivots)
@@ -451,6 +466,20 @@ namespace ValcoSpreadsheets.Model
                             foreach (var it in items) it.SetAttributeValue("h", Shown(it) ? null : "1");
                         }
                         changed = true;
+                    }
+                    for (int fld = 0; fld < pfs.Count && fld < names.Count; fld++)
+                    {
+                        var axis = (string)pfs[fld].Attribute("axis");
+                        if (axis != "axisRow" && axis != "axisCol") continue;
+                        if (!info.Hidden.TryGetValue(names[fld], out var hid) || hid == null || hid.Count == 0) continue;
+                        var shared = SharedItems(cacheDef, fld);
+                        foreach (var it in pfs[fld].Element(M + "items")?.Elements(M + "item").Where(i => i.Attribute("t") == null) ?? Enumerable.Empty<XElement>())
+                        {
+                            int x = (int?)it.Attribute("x") ?? -1;
+                            bool h = x >= 0 && x < shared.Count && hid.Any(t => string.Equals(t, shared[x], StringComparison.OrdinalIgnoreCase));
+                            it.SetAttributeValue("h", h ? "1" : null);
+                            changed = true;
+                        }
                     }
                     if (changed) using (var s = ptp.GetStream(FileMode.Create, FileAccess.Write)) dx.Save(s);
                 }

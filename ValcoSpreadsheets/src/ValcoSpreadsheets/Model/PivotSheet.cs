@@ -151,6 +151,10 @@ namespace ValcoSpreadsheets.Model
                 if (info != null && info.FilterSel.TryGetValue(f.SourceName, out var l) && l != null) sel = l.ToList();
                 s.Filters.Add(new PivotFilterField { Source = f.SourceName, Selected = sel });
             }
+            if (info != null)
+                foreach (var kv in info.Hidden)
+                    if (kv.Value != null && kv.Value.Count > 0 && (s.Rows.Any(x => PivotSpec.Same(x, kv.Key)) || s.Columns.Any(x => PivotSpec.Same(x, kv.Key))))
+                        s.Hidden[kv.Key] = kv.Value.ToList();
             try
             {
                 foreach (IXLPivotValue v in pt.Values)
@@ -191,6 +195,10 @@ namespace ValcoSpreadsheets.Model
             {
                 info.FilterSel.Clear();
                 foreach (var f in s.Filters) if (f.Selected != null) info.FilterSel[f.Source] = f.Selected.ToList();
+                info.Hidden.Clear();
+                foreach (var kv in s.Hidden)
+                    if (kv.Value != null && kv.Value.Count > 0 && (s.Rows.Any(x => PivotSpec.Same(x, kv.Key)) || s.Columns.Any(x => PivotSpec.Same(x, kv.Key))))
+                        info.Hidden[kv.Key] = kv.Value.ToList();
             }
             return npt;
         }
